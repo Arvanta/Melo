@@ -1,7 +1,7 @@
 {
   "name": "melo",
   "private": true,
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Melo - Modern Windows Music Player (Tauri + TypeScript + Rust)",
   "type": "module",
   "scripts": {

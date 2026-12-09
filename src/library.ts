@@ -4924,9 +4924,9 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       const args = { artist: scope.artist || null, albumArtist: scope.albumArtist || null, album: scope.album || null, genre: scope.genre || null };
       const count = await invoke<number>("replace_queue_from_group", args);
       if (!count) return;
-      // Same order the queue was just built in (artist groups: album by album).
-      const byAlbum = !scope.album && !!(scope.artist || scope.albumArtist);
-      const page = await invoke<Page<Track>>("library_tracks", { search: null, field: null, ...args, sort: byAlbum ? "album-asc" : "title-asc", limit: 1, offset: 0 });
+      // Same order the queue was just built in: albums together, each in its
+      // own disc / track order (see GROUP_PLAY_ORDER in library_db.rs).
+      const page = await invoke<Page<Track>>("library_tracks", { search: null, field: null, ...args, sort: "album-order", limit: 1, offset: 0 });
       const first = page.items[0];
       if (first) await playFromDbQueue(normalizeTrack(first), true, 0);
     } catch (e) {

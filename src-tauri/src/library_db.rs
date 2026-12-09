@@ -50,6 +50,12 @@ pub struct DbTrack {
     // command leaves it None and the field disappears from the JSON.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub play_count: Option<i64>,
+    // Album order (v1.5.0): the disc / track number from the tag, 0 = untagged.
+    // Only the database needs them (queue order), so they never reach the UI.
+    #[serde(default, skip_serializing)]
+    pub disc_no: u32,
+    #[serde(default, skip_serializing)]
+    pub track_no: u32,
     // Star rating 0..=5 read from the file's tag while scanning (round 125).
     // Internal only: the UI asks `ratings_of` instead.
     #[serde(skip)]
@@ -563,6 +569,15 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
     if !table_has_column(conn, "tracks", "rating_dirty")? {
         conn.execute_batch("ALTER TABLE tracks ADD COLUMN rating_dirty INTEGER NOT NULL DEFAULT 0;").map_err(|e| e.to_string())?;
     }
+    // v1.5.0: album order. `tags_v` = 0 marks rows scanned before disc/track
+    // numbers were stored, so `unchanged()` re-reads them once.
+    for (col, ddl) in [("disc_no", "ALTER TABLE tracks ADD COLUMN disc_no INTEGER NOT NULL DEFAULT 0;"),
+                       ("track_no", "ALTER TABLE tracks ADD COLUMN track_no INTEGER NOT NULL DEFAULT 0;"),
+                       ("tags_v", "ALTER TABLE tracks ADD COLUMN tags_v INTEGER NOT NULL DEFAULT 0;")] {
+        if !table_has_column(conn, "tracks", col)? {
+            conn.execute_batch(ddl).map_err(|e| e.to_string())?;
+        }
+    }
     conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_tracks_rating ON tracks(library_owned, rating);").map_err(|e| e.to_string())?;
     // One-time (round 119b): drop listen_log rows left behind by tracks removed
     // before deletes purged them, so a re-added file does not resurrect them.
@@ -863,6 +878,8 @@ fn parse_track_cached(path: &Path, artwork_dir: &Path, extract_artwork: bool) ->
             playlist_entry_id: None,
             play_count: None,
             rating: 0,
+            disc_no: 0,
+            track_no: 0,
         };
         return Some((track, file_size, modified_at));
     }
@@ -890,6 +907,8 @@ fn parse_track_cached(path: &Path, artwork_dir: &Path, extract_artwork: bool) ->
         .and_then(|t| t.genre().map(|s| s.to_string()))
         .unwrap_or_else(|| "Unknown".into());
     let year = tag.and_then(|t| t.year()).unwrap_or(0);
+    let track_no = tag.and_then(|t| t.track()).unwrap_or(0);
+    let disc_no = tag.and_then(|t| t.disk()).unwrap_or(0);
     let props = tagged.properties();
     let codec = codec_from_ext(path);
     // Show track BITRATE ("320 kbps") instead of bit depth; audio bitrate wins,
@@ -935,6 +954,8 @@ fn parse_track_cached(path: &Path, artwork_dir: &Path, extract_artwork: bool) ->
             playlist_entry_id: None,
             play_count: None,
             rating,
+            disc_no,
+            track_no,
         },
         file_size,
         modified_at,
@@ -962,6 +983,8 @@ fn row_track_with_entries(
         playlist_entry_id,
         play_count: None,
         rating: 0,
+        disc_no: 0,
+        track_no: 0,
     })
 }
 
@@ -994,8 +1017,8 @@ fn upsert_track(
     library_owned: bool,
 ) -> Result<(), String> {
     conn.execute(
-        r#"INSERT INTO tracks(id,path,title,artist,album_artist,album,genre,year,duration,codec,specs,replay_gain,artwork_path,file_size,modified_at,added_at,last_seen_scan,library_owned,rating)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)
+        r#"INSERT INTO tracks(id,path,title,artist,album_artist,album,genre,year,duration,codec,specs,replay_gain,artwork_path,file_size,modified_at,added_at,last_seen_scan,library_owned,rating,disc_no,track_no,tags_v)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,1)
         ON CONFLICT(path) DO UPDATE SET
           title=excluded.title,artist=excluded.artist,album_artist=excluded.album_artist,album=excluded.album,genre=excluded.genre,
           year=excluded.year,duration=excluded.duration,codec=excluded.codec,specs=excluded.specs,
@@ -1003,7 +1026,8 @@ fn upsert_track(
           artwork_path=COALESCE(excluded.artwork_path,tracks.artwork_path),
           file_size=excluded.file_size,modified_at=excluded.modified_at,last_seen_scan=excluded.last_seen_scan,
           library_owned=MAX(tracks.library_owned,excluded.library_owned),
-          rating=CASE WHEN tracks.rating_dirty=1 THEN tracks.rating ELSE excluded.rating END"#,
+          rating=CASE WHEN tracks.rating_dirty=1 THEN tracks.rating ELSE excluded.rating END,
+          disc_no=excluded.disc_no,track_no=excluded.track_no,tags_v=1"#,
         params![
             track.id,
             track.path,
@@ -1023,7 +1047,9 @@ fn upsert_track(
             now_ms(),
             scan_id,
             if library_owned {1} else {0},
-            track.rating as i64
+            track.rating as i64,
+            track.disc_no as i64,
+            track.track_no as i64
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -1033,7 +1059,7 @@ fn upsert_track(
 fn unchanged(conn: &Connection, path: &Path, size: u64, modified: i64) -> bool {
     let hit = conn
         .query_row(
-            "SELECT 1 FROM tracks WHERE path=?1 AND file_size=?2 AND modified_at=?3",
+            "SELECT 1 FROM tracks WHERE path=?1 AND file_size=?2 AND modified_at=?3 AND tags_v>=1",
             params![path.to_string_lossy(), size as i64, modified],
             |_| Ok(()),
         )
@@ -1840,9 +1866,16 @@ fn library_order(sort: Option<&str>) -> &'static str {
         Some("album-asc") => "album COLLATE NOCASE,title COLLATE NOCASE,id",
         Some("dur-asc") => "duration ASC,id",
         Some("dur-desc") => "duration DESC,id",
+        Some("album-order") => GROUP_PLAY_ORDER,
         _ => "title COLLATE NOCASE,id",
     }
 }
+
+/// v1.5.0: the natural order of any group play (album, artist, genre, year):
+/// albums stay together, and inside an album the tracks run in the album's
+/// own order — disc, then track number. Tracks without a track number follow
+/// all the numbered ones of the album, alphabetically.
+pub const GROUP_PLAY_ORDER: &str = "album_artist COLLATE NOCASE,album COLLATE NOCASE,CASE WHEN track_no=0 THEN 1 ELSE 0 END,CASE WHEN disc_no=0 THEN 1 ELSE disc_no END,track_no,title COLLATE NOCASE,id";
 
 // Same shared-order rationale for the playlist view (`pt.` prefix lives in
 // the JOIN). Sorted views break ties by `entry_id` (unique per occurrence)
@@ -4250,8 +4283,8 @@ pub async fn replace_queue_from_library(search: Option<String>, field: Option<St
 
 /// Group Play button (artist / album artist / album / genre card): replaces
 /// the queue with EVERY library track of that group — the active search is
-/// deliberately not an input. Natural order: artist groups run album by
-/// album, everything else by title.
+/// deliberately not an input. Natural order (v1.5.0): albums stay together and
+/// each album runs in disc / track order — see `GROUP_PLAY_ORDER`.
 #[tauri::command]
 pub async fn replace_queue_from_group(artist: Option<String>, album_artist: Option<String>, album: Option<String>, genre: Option<String>, state: State<'_, LibraryState>) -> Result<i64, String> {
     let has_scope = [&artist, &album_artist, &album, &genre].iter().any(|v| v.as_deref().map_or(false, |x| !x.is_empty()));
@@ -4259,9 +4292,8 @@ pub async fn replace_queue_from_group(artist: Option<String>, album_artist: Opti
         return Err("no group given".into());
     }
     let mut conn = locked_db(&state)?;
-    let by_album = album.as_deref().map_or(true, str::is_empty) && (artist.is_some() || album_artist.is_some());
     let (where_sql, values) = library_filter_field(None, None, artist, album_artist, album, genre);
-    let order = library_order(Some(if by_album { "album-asc" } else { "title-asc" }));
+    let order = library_order(Some("album-order"));
     let sql = format!("INSERT INTO queue(position,track_id) SELECT ROW_NUMBER() OVER (ORDER BY {})-1,id FROM tracks{}", order, where_sql);
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM queue", []).map_err(|e| e.to_string())?;
@@ -4750,8 +4782,8 @@ fn refresh_track_row(conn: &Connection, id: &str, path: &str, artwork_dir: &Path
         return Ok(());
     };
     conn.execute(
-        "UPDATE tracks SET title=?2,artist=?3,album_artist=?4,album=?5,genre=?6,year=?7,duration=?8,replay_gain=?9,artwork_path=?10,file_size=?11,modified_at=?12,rating=CASE WHEN rating_dirty=1 THEN rating ELSE ?13 END WHERE id=?1",
-        params![id, t.title, t.artist, t.album_artist, t.album, t.genre, t.year as i64, t.duration, t.replay_gain, t.cover, size as i64, modified, t.rating as i64],
+        "UPDATE tracks SET title=?2,artist=?3,album_artist=?4,album=?5,genre=?6,year=?7,duration=?8,replay_gain=?9,artwork_path=?10,file_size=?11,modified_at=?12,rating=CASE WHEN rating_dirty=1 THEN rating ELSE ?13 END,disc_no=?14,track_no=?15,tags_v=1 WHERE id=?1",
+        params![id, t.title, t.artist, t.album_artist, t.album, t.genre, t.year as i64, t.duration, t.replay_gain, t.cover, size as i64, modified, t.rating as i64, t.disc_no as i64, t.track_no as i64],
     )
     .map_err(|e| e.to_string())?;
     Ok(())
@@ -5915,6 +5947,50 @@ mod smart_tests {
         refresh_all_smart(&conn).unwrap();
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id='good'", [], |x| x.get(0)).unwrap();
         assert_eq!(n, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod album_order_tests {
+    use super::*;
+
+    fn fresh(name: &str) -> (PathBuf, Connection) {
+        let dir = std::env::temp_dir().join(format!("melo_album_order_{}_{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = open_db(&dir.join("library.db")).unwrap();
+        init_schema(&conn).unwrap();
+        (dir, conn)
+    }
+
+    #[test]
+    fn group_play_runs_each_album_in_disc_and_track_order() {
+        let (dir, conn) = fresh("order");
+        // (id, title, album, disc, track) - titles are alphabetical in the WRONG order on purpose.
+        let rows = [("t3", "4EVER", "Big Album", 1, 3), ("t1", "Zebra", "Big Album", 1, 1), ("t2", "Mango", "Big Album", 1, 2),
+                    ("d2", "Alpha", "Big Album", 2, 1), ("u1", "Untagged B", "Big Album", 0, 0), ("u0", "Untagged A", "Big Album", 0, 0),
+                    ("o1", "Solo", "Another", 0, 1)];
+        for (id, title, album, disc, track) in rows {
+            conn.execute("INSERT INTO tracks(id,path,title,artist,album_artist,album,genre,codec,specs,added_at,disc_no,track_no,tags_v) VALUES(?1,?1,?2,'A','A',?3,'G','MP3','',0,?4,?5,1)",
+                params![id, title, album, disc, track]).unwrap();
+        }
+        let sql = format!("SELECT id FROM tracks ORDER BY {}", library_order(Some("album-order")));
+        let got: Vec<String> = conn.prepare(&sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        // "Another" sorts first, then Big Album: disc 1 tracks 1-3, disc 2, untagged last (alphabetical).
+        assert_eq!(got, ["o1", "t1", "t2", "t3", "d2", "u0", "u1"]);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rows_scanned_before_album_order_are_reparsed_once() {
+        let (dir, conn) = fresh("rescan");
+        conn.execute("INSERT INTO tracks(id,path,title,artist,album_artist,album,genre,codec,specs,added_at,file_size,modified_at,tags_v) VALUES('/m/a.mp3','/m/a.mp3','T','A','A','B','G','MP3','',0,10,20,1)", []).unwrap();
+        assert!(unchanged(&conn, Path::new("/m/a.mp3"), 10, 20));
+        conn.execute("UPDATE tracks SET tags_v=0", []).unwrap();
+        assert!(!unchanged(&conn, Path::new("/m/a.mp3"), 10, 20), "an old row must be re-read for its track number");
+        drop(conn);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
