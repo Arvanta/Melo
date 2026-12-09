@@ -14,6 +14,8 @@
   "settings.tabs.about": "About",
   "settings.general.language.label": "Language",
   "settings.general.language.desc": "Interface language — more languages coming via community translation",
+  "settings.general.snapEdges.label": "Snap windows to screen edges",
+  "settings.general.snapEdges.desc": "Windows stick to the edges and corners of the screen when you drag them close, but you can still pull them past the edge. Hold Alt while you start dragging to move freely.",
   "settings.general.tray.label": "Close to system tray",
   "settings.general.tray.desc": "Closing the window hides Melo in the system tray instead of quitting it. The tray icon is always available while Melo runs.",
   "settings.playback.resume.label": "Resume playback on reopen",

@@ -18,6 +18,7 @@ import type { Track } from "./types";
 // Geometry helpers (debounce / persist / resolve+clamp) live in
 // Window-geometry.ts.
 import { debounceForFlush, persistGeometry, resolveAndClampGeometry } from "./window-geometry";
+import { enableEdgeSnap } from "./window-snap";
 
 type ToastFn = (msg: string) => void;
 
@@ -448,6 +449,10 @@ app.innerHTML = `
             <select class="settings-select" id="setLanguage">${AVAILABLE_LOCALES.map(l => `<option value="${l.code}">${l.nativeName}</option>`).join("")}</select>
           </div>
           <div class="settings-row">
+            <div><div class="label">${t("settings.general.snapEdges.label")}</div><div class="desc">${t("settings.general.snapEdges.desc")}</div></div>
+            <div class="switch on" id="swSnapEdges" data-key="snapEdges"></div>
+          </div>
+          <div class="settings-row">
             <div><div class="label">${t("settings.general.tray.label")}</div><div class="desc">${t("settings.general.tray.desc")}</div></div>
             <div class="switch" id="swTray" data-key="tray"></div>
           </div>
@@ -874,6 +879,7 @@ if (urlPanel) {
     import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
       const pw = getCurrentWindow();
       persistGeometry(pw, "melo-geo-panel-" + urlPanel);
+      void enableEdgeSnap(pw).catch(() => {});
       pw.onCloseRequested(() => { busEmit("melo:panel-closed", urlPanel); });
       window.addEventListener("beforeunload", () => { busEmit("melo:panel-closed", urlPanel); });
     }).catch((err) => { console.warn("[melo] panel: native window wiring unavailable", err); });
@@ -1191,6 +1197,7 @@ if (isTauri && !urlPanel) {
     // Only the localStorage write is debounced.
     const debouncedSaveGeo = debounceForFlush(saveGeo, 300);
     mainWin.onMoved(debouncedSaveGeo);
+    void enableEdgeSnap(mainWin).catch(() => {});
     mainWin.onResized(async () => {
       try {
         const target = getTargetSize();
