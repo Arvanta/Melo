@@ -18,6 +18,9 @@ export type Track = {
   // Identity of one occurrence in a duplicate-capable playlist / queue.
   playlistEntryId?: number;
   playCount?: number;
+  /** Disc / track number from the tag (absent = untagged). Only the Library list fills them. */
+  discNo?: number;
+  trackNo?: number;
   lastPlayedAt?: number | null;
 };
 

@@ -4401,11 +4401,17 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         sheet.tracks.push(track);
         sheet.seconds += Number.isFinite(track.duration) ? Math.max(0, track.duration) : 0;
       }
-      // Files are normally named "01 …", "02 …": natural filename order gives
-      // the album's track order (the backend sort is by title).
+      // Album order = the tags' disc and track numbers (the same order group play
+      // uses). Tracks without a track number follow the numbered ones; among
+      // themselves — and as a tie-break — natural filename order ("01 …", "02 …").
       const fileName = (path: string) => (path || "").split(/[\\/]/).pop() || "";
+      const byFile = (a: Track, b: Track) => fileName(a.path).localeCompare(fileName(b.path), undefined, { numeric: true, sensitivity: "base" });
       for (const sheet of sheets) {
-        sheet.tracks.sort((a, b) => fileName(a.path).localeCompare(fileName(b.path), undefined, { numeric: true, sensitivity: "base" }));
+        sheet.tracks.sort((a, b) => {
+          const na = a.trackNo || 0, nb = b.trackNo || 0;
+          if (!na !== !nb) return na ? -1 : 1;
+          return (Math.max(a.discNo || 0, 1) - Math.max(b.discNo || 0, 1)) || (na - nb) || byFile(a, b);
+        });
       }
       const artistScope = (libTab === "artists" || libTab === "album-artists") && !!selectedArtist && !librarySearch;
       const crumb = libraryCrumb();
@@ -4418,9 +4424,16 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         const coverEl = cover
           ? `<div class="lib-sheet-cover" style="background-image:url('${esc(cover)}')" data-artwork-id="${esc(sheet.artId)}"></div>`
           : `<div class="lib-sheet-cover" data-artwork-id="${esc(sheet.artId)}">💿</div>`;
+        // The number beside a row is the tag's track number (disc-track on a multi-disc
+        // album); the row's position only stands in for an untagged track.
+        const sheetMultiDisc = new Set(sheet.tracks.filter(t => t.trackNo).map(t => Math.max(t.discNo || 0, 1))).size > 1;
+        const sheetNumber = (sh: Sheet, t: Track, i: number) => {
+          const n = String(t.trackNo || i + 1).padStart(2, "0");
+          return sheetMultiDisc && t.trackNo ? `${Math.max(t.discNo || 0, 1)}-${n}` : n;
+        };
         const rows = sheet.tracks.map((track, ti) => {
           const row = `<div class="lib-sheet-row" data-track-id="${esc(track.id)}" data-abs-index="${abs}" data-sheet-index="${si}" data-track-index="${ti}" title="${esc(track.title)} — ${esc(track.artist)}">
-            <span class="ls-num">${String(ti + 1).padStart(2, "0")}</span>
+            <span class="ls-num"${sheetMultiDisc ? ' style="flex-basis:34px"' : ""}>${sheetNumber(sheet, track, ti)}</span>
             <span class="ls-title">${esc(track.title)}</span>
             <span class="ls-artist">[${esc(track.artist)}]</span>
             <button class="ls-add" data-add-track="${esc(track.id)}" title="Add to current playlist" aria-label="Add to current playlist">+</button>

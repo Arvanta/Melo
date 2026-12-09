@@ -26,6 +26,8 @@ pub struct LibraryState {
     conn: Arc<Mutex<Connection>>,
 }
 
+fn is_zero_u32(n: &u32) -> bool { *n == 0 }
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DbTrack {
@@ -51,10 +53,10 @@ pub struct DbTrack {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub play_count: Option<i64>,
     // Album order (v1.5.0): the disc / track number from the tag, 0 = untagged.
-    // Only the database needs them (queue order), so they never reach the UI.
-    #[serde(default, skip_serializing)]
+    // Sent to the UI only when set (album sheets sort and number rows by them).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub disc_no: u32,
-    #[serde(default, skip_serializing)]
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub track_no: u32,
     // Star rating 0..=5 read from the file's tag while scanning (round 125).
     // Internal only: the UI asks `ratings_of` instead.
@@ -1007,6 +1009,15 @@ fn row_playlist_track(row: &rusqlite::Row<'_>) -> rusqlite::Result<DbTrack> {
 }
 
 const TRACK_SELECT: &str = "SELECT id,path,title,artist,album_artist,album,genre,year,duration,artwork_path,codec,specs,replay_gain FROM tracks";
+/// Same, plus the disc / track number (columns 13 and 14) for the Library list.
+const TRACK_SELECT_NUMBERED: &str = "SELECT id,path,title,artist,album_artist,album,genre,year,duration,artwork_path,codec,specs,replay_gain,disc_no,track_no FROM tracks";
+
+fn row_track_numbered(row: &rusqlite::Row<'_>) -> rusqlite::Result<DbTrack> {
+    let mut t = row_track_with_entries(row, None)?;
+    t.disc_no = row.get::<_, i64>(13)?.max(0) as u32;
+    t.track_no = row.get::<_, i64>(14)?.max(0) as u32;
+    Ok(t)
+}
 
 fn upsert_track(
     conn: &Connection,
@@ -1913,13 +1924,13 @@ pub async fn library_tracks(
     let count_sql = format!("SELECT COUNT(*) FROM tracks{}", where_sql);
     let refs: Vec<&dyn ToSql> = values.iter().map(|v| v as &dyn ToSql).collect();
     let total: i64 = conn.query_row(&count_sql, params_from_iter(refs.clone()), |r| r.get(0)).map_err(|e| e.to_string())?;
-    let sql = format!("{}{} ORDER BY {} LIMIT ? OFFSET ?", TRACK_SELECT, where_sql, library_order(sort.as_deref()));
+    let sql = format!("{}{} ORDER BY {} LIMIT ? OFFSET ?", TRACK_SELECT_NUMBERED, where_sql, library_order(sort.as_deref()));
     values.push((limit as i64).into());
     values.push((offset as i64).into());
     let refs: Vec<&dyn ToSql> = values.iter().map(|v| v as &dyn ToSql).collect();
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let items = stmt
-        .query_map(params_from_iter(refs), row_track)
+        .query_map(params_from_iter(refs), row_track_numbered)
         .map_err(|e| e.to_string())?
         .filter_map(log_skipped)
         .collect();
