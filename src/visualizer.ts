@@ -1,5 +1,8 @@
 import { getAudioGraph } from "./audio-graph";
 import { busOn } from "./bus";
+import { RhythmDetector, type RhythmFrame } from "./viz-rhythm";
+import { readVizTuning, effectiveTuning, nextAutoMode, type VizTuning } from "./viz-settings";
+import { fitColor, parseColor, PALETTE_SIZE, rgbCss } from "./viz-palette";
 
 export type VizMode =
   | "Classic Bars" | "Thin Bars" | "Spectrum Line" | "Mirror Bars" | "Oscilloscope" | "Spectrum Wave" | "Block Equalizer" | "Radial Sunburst" | "Dot Matrix"
@@ -163,6 +166,25 @@ export function setupVisualizer(audio: HTMLAudioElement) {
 
   let fx: VizFx = fxFromStorage();
 
+  // ── Tuning + optional effects (all OFF by default; see viz-settings.ts) ──
+  const prefersReducedMotion = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
+  let tune: VizTuning = effectiveTuning(readVizTuning(localStorage, prefersReducedMotion()));
+  const motionK = () => tune.motion / 100;
+  const sensK = () => tune.sens / 100;
+  let viewCtx = g2d;                       // the visible canvas
+  let bufCanvas: HTMLCanvasElement | null = null;
+  let bufCtx: CanvasRenderingContext2D | null = null;
+  let usingBuf = false;                    // modes draw into bufCanvas while post effects are on
+  const scratchPool: { c: HTMLCanvasElement; ctx: CanvasRenderingContext2D }[] = [];
+  const rhythmDet = new RhythmDetector();
+  const NO_RHYTHM: RhythmFrame = { kick: 0, snare: 0, hat: 0, kickHit: false, snareHit: false, hatHit: false };
+  let rhythm: RhythmFrame = NO_RHYTHM;
+  let grainTile: HTMLCanvasElement | null = null;
+  let autoSince = performance.now();
+  let fadeSnap: HTMLCanvasElement | null = null;
+  let fadeStart = 0;
+  let cycleApplied = false;
+
   let raf = 0;
   let levels: number[] = [];
   let peakHold: number[] = [];
@@ -259,10 +281,12 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     if (peakHold.length !== n) peakHold = new Array(n).fill(0);
     // Smoothing slider: attack/decay of the level follower (0..100).
     const s = fx.smoothing / 100;
-    const attack = 0.18 + 0.7 * s;
-    const decay = 0.05 + 0.25 * s;
+    // Motion intensity also sets how quickly the bars follow the level.
+    const attack = Math.min(0.95, (0.18 + 0.7 * s) * motionK());
+    const decay = Math.min(0.6, (0.05 + 0.25 * s) * motionK());
+    const sens = sensK();
     for (let i = 0; i < n; i++) {
-      const target = Math.min(1, raw[i] / slowMax);
+      const target = Math.min(1, (raw[i] / slowMax) * sens);
       const a = target > levels[i] ? attack : decay;
       levels[i] += (target - levels[i]) * a;
       // Peak hold: follows instantly, falls slowly (classic EQ cap).
@@ -370,9 +394,10 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     ambAll = follow(ambAll, all, up * 1.6, down * 1.4);
     const wantSpeed = silent ? 0 : 1;
     ambSpeed += (wantSpeed - ambSpeed) * (1 - Math.exp(-dt / (lively ? 0.5 : 1.2)));
-    ambFlow += dt * ambSpeed * (lively ? 0.9 + 1.6 * ambAll : 0.55 + 0.7 * ambAll);
+    const mdt = dt * motionK(); // Motion intensity scales animation speed
+    ambFlow += mdt * ambSpeed * (lively ? 0.9 + 1.6 * ambAll : 0.55 + 0.7 * ambAll);
     const bands = silent ? new Array(AMBIENT_BANDS).fill(0) : d.slice();
-    return { low: ambLow, mid: ambMid, high: ambHigh, all: ambAll, bands, dt, t: ambFlow };
+    return { low: ambLow, mid: ambMid, high: ambHigh, all: ambAll, bands, dt: mdt, t: ambFlow };
   }
 
   // Smoothly sample the band array at a fractional position 0..1 (bass → treble).
@@ -869,7 +894,7 @@ export function setupVisualizer(audio: HTMLAudioElement) {
   // frame; `beat` decays 1 → 0 in ~0.2 s). Everything paints with the
   // theme's --accent / --visualizer colors.
   // ---------------------------------------------------------------------
-  interface PunchSignals { d: number[]; low: number; mid: number; high: number; all: number; beat: number; hit: boolean; dt: number; t: number }
+  interface PunchSignals { d: number[]; low: number; mid: number; high: number; all: number; beat: number; hit: boolean; snare: number; hat: number; dt: number; t: number }
   let pLowAvg = 0, pBeat = 0, pLast = 0, pLastHit = 0, pFlow = 0, pEnergy = 0;
   let sparks: { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; c: number }[] = [];
   let cracks: { pts: number[]; life: number }[] = [];
@@ -894,11 +919,13 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     const onset = low - pLowAvg;
     pLowAvg += (low - pLowAvg) * (1 - Math.exp(-dt / 0.7));
     let hit = false;
-    if (!silent && onset > 0.08 && low > 0.25 && now - pLastHit > 170) { hit = true; pLastHit = now; pBeat = 1; }
+    // The shared detector (viz-rhythm.ts) backs up the simple bass-onset test.
+    if (!silent && ((onset > 0.08 && low > 0.25) || rhythm.kickHit) && now - pLastHit > 170) { hit = true; pLastHit = now; pBeat = 1; }
     else pBeat *= Math.exp(-dt / 0.16);
     pEnergy += (all - pEnergy) * (1 - Math.exp(-dt / (all > pEnergy ? 0.05 : 0.3)));
-    pFlow += dt * (0.6 + 1.4 * pEnergy);
-    return { d, low, mid, high, all: pEnergy, beat: pBeat, hit, dt, t: pFlow };
+    const mdt = dt * motionK();
+    pFlow += mdt * (0.6 + 1.4 * pEnergy);
+    return { d, low, mid, high, all: pEnergy, beat: pBeat, hit, snare: rhythm.snare, hat: rhythm.hat, dt: mdt, t: pFlow };
   }
 
   // A smooth spectrum floor that throws glowing sparks into the
@@ -925,7 +952,7 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     g2d.fillStyle = fg; g2d.fill();
     g2d.lineJoin = "round";
     g2d.strokeStyle = P1(0.6 + 0.4 * S.beat); g2d.lineWidth = 1.5 * dpr; g2d.stroke();
-    const want = Math.round(1 + 10 * S.all + (S.hit ? 26 : 0));
+    const want = Math.round(1 + 10 * S.all + (S.hit ? 26 : 0) + (rhythm.hatHit ? 6 : 0)); // hi-hats add a sprinkle
     for (let k = 0; k < want && sparks.length < cap; k++) {
       let j = Math.floor(Math.random() * n);
       if (Math.random() > S.d[j] && !S.hit) continue;            // loud bands spit more sparks
@@ -993,7 +1020,7 @@ export function setupVisualizer(audio: HTMLAudioElement) {
       }
     }
     const slices = 8, sh = h / slices;
-    const tearChance = 0.08 + 0.55 * S.beat + 0.15 * S.high;
+    const tearChance = 0.08 + 0.55 * S.beat + 0.15 * S.high + 0.3 * S.snare; // snare tears the picture too
     for (let k = 0; k < slices; k++) {
       const y = k * sh;
       const off = Math.random() < tearChance ? (Math.random() - 0.5) * 2 * (3 + 30 * S.beat + 8 * S.high) * dpr : 0;
@@ -2916,7 +2943,7 @@ export function setupVisualizer(audio: HTMLAudioElement) {
   // ---------------------------------------------------------------------
   interface WideSignals {
     d: number[]; low: number; mid: number; high: number; all: number;
-    beat: number; kick: number; hit: boolean; period: number; phase: number; dt: number; t: number;
+    beat: number; kick: number; hit: boolean; snare: number; hat: number; period: number; phase: number; dt: number; t: number;
   }
   let wLowAvg = 0, wLowDev = 0, wBeat = 0, wLast = 0, wLastHit = 0, wFlow = 0, wEnergy = 0;
   let wKick = 0, wKickT = 0, wPeriod = 0.5, wIntervals: number[] = [];
@@ -2944,7 +2971,7 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     wLowAvg += (low - wLowAvg) * (1 - Math.exp(-dt / 0.7));
     const refractory = Math.min(0.45, Math.max(0.2, wPeriod * 0.55)) * 1000;
     let hit = false;
-    if (!silent && onset > Math.max(0.07, 1.2 * wLowDev) && low > 0.22 && now - wLastHit > refractory) {
+    if (!silent && ((onset > Math.max(0.07, 1.2 * wLowDev) && low > 0.22) || rhythm.kickHit) && now - wLastHit > refractory) {
       hit = true;
       const interval = (now - wLastHit) / 1000;
       if (interval > 0.28 && interval < 1.3) {
@@ -2963,9 +2990,10 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     wKickT *= Math.exp(-dt / 0.10);
     wKick += (wKickT - wKick) * (1 - Math.exp(-dt / (wKickT > wKick ? 0.03 : 0.22)));
     wEnergy += (all - wEnergy) * (1 - Math.exp(-dt / (all > wEnergy ? 0.05 : 0.3)));
-    wFlow += dt * (0.6 + 1.4 * wEnergy);
+    const mdt = dt * motionK();
+    wFlow += mdt * (0.6 + 1.4 * wEnergy);
     const phase = Math.min(1.5, (now - wLastHit) / 1000 / Math.max(0.2, wPeriod));
-    return { d, low, mid, high, all: wEnergy, beat: wBeat, kick: wKick, hit, period: wPeriod, phase, dt, t: wFlow };
+    return { d, low, mid, high, all: wEnergy, beat: wBeat, kick: wKick, hit, snare: rhythm.snare, hat: rhythm.hat, period: wPeriod, phase, dt: mdt, t: wFlow };
   }
 
   // =====================================================================
@@ -3682,7 +3710,7 @@ export function setupVisualizer(audio: HTMLAudioElement) {
   }
 
 
-  function draw() {
+  function drawMode() {
     const w = canvas.width, h = canvas.height;
     if (!w || !h) return;
     clearFrame();
@@ -3766,6 +3794,192 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     else if (mode === "Dot Matrix") drawDots(data, w, h);
   }
 
+  // ─────────────────────────────────────────────────────────────────────
+  // Optional effects. They are post-processing on the finished frame, so
+  // they work for every mode. While any of them is on, the mode draws into
+  // an off-screen buffer (trails keep accumulating THERE) and the processed
+  // result is composed onto the visible canvas — effects never feed back.
+  // ─────────────────────────────────────────────────────────────────────
+  function scratch(i: number, w: number, h: number) {
+    let s = scratchPool[i];
+    if (!s) {
+      const c = document.createElement("canvas");
+      s = { c, ctx: c.getContext("2d")! };
+      scratchPool[i] = s;
+    }
+    if (s.c.width !== w || s.c.height !== h) { s.c.width = w; s.c.height = h; }
+    s.ctx.globalCompositeOperation = "source-over";
+    s.ctx.globalAlpha = 1;
+    s.ctx.clearRect(0, 0, w, h);
+    return s;
+  }
+
+  function paletteStops(): string[] | null {
+    const doc = document.documentElement;
+    const light = isLightTheme();
+    const out: string[] = [];
+    for (let i = 1; i <= PALETTE_SIZE; i++) {
+      const c = parseColor(getComputedStyle(doc).getPropertyValue(`--viz-c${i}`));
+      if (c) out.push(rgbCss(fitColor(c, light)));
+    }
+    return out.length >= 2 ? out : null; // no cover palette → keep the normal colours
+  }
+
+  const needsPost = () => tune.symmetry || tune.palette || tune.chroma || tune.vignette || tune.grain;
+
+  function setBuffering(on: boolean) {
+    usingBuf = on;
+    if (on && !bufCanvas) { bufCanvas = document.createElement("canvas"); bufCtx = bufCanvas.getContext("2d"); }
+    if (bufCanvas && bufCtx) bufCtx.clearRect(0, 0, bufCanvas.width, bufCanvas.height);
+    viewCtx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function updateRhythm(now: number) {
+    const silent = audio.paused && !useFake;
+    if (useFake || !analyser || !freqData) {
+      const beat = Math.pow(Math.abs(Math.sin((now / 1000) * 2.2)), 2.5);
+      rhythm = silent ? NO_RHYTHM : { ...NO_RHYTHM, kick: beat };
+    } else {
+      analyser.getByteFrequencyData(freqData as any);
+      rhythm = rhythmDet.update(freqData, audioCtx?.sampleRate || 44100, now, silent);
+    }
+    if (tune.safe) rhythm = { ...rhythm, snare: rhythm.snare * 0.35, hat: rhythm.hat * 0.35, snareHit: false, hatHit: false };
+  }
+
+  function compose(w: number, h: number, now: number) {
+    const k = tune.strength / 100;
+    const dpr = dprOf();
+    let src: HTMLCanvasElement = bufCanvas!;
+    if (tune.symmetry) {
+      // The whole picture squeezed into the right half and mirrored to the left.
+      const s = scratch(0, w, h), half = Math.floor(w / 2);
+      s.ctx.drawImage(src, 0, 0, w, h, half, 0, w - half, h);
+      s.ctx.save(); s.ctx.translate(w, 0); s.ctx.scale(-1, 1);
+      s.ctx.drawImage(src, 0, 0, w, h, half, 0, w - half, h);
+      s.ctx.restore();
+      src = s.c;
+    }
+    const stops = tune.palette ? paletteStops() : null;
+    if (stops) {
+      // Re-colour with the cover's palette across the width, keeping each pixel's lightness.
+      const s = scratch(1, w, h), c = s.ctx;
+      c.drawImage(src, 0, 0);
+      c.globalCompositeOperation = "color";
+      const gr = c.createLinearGradient(0, 0, w, 0);
+      stops.forEach((col, i) => gr.addColorStop(i / (stops.length - 1), col));
+      c.fillStyle = gr; c.fillRect(0, 0, w, h);
+      c.globalCompositeOperation = "destination-in";
+      c.drawImage(src, 0, 0);
+      c.globalCompositeOperation = "source-over";
+      src = s.c;
+    }
+    viewCtx.globalCompositeOperation = "source-over";
+    viewCtx.globalAlpha = 1;
+    viewCtx.clearRect(0, 0, w, h);
+    const amt = tune.chroma ? rhythm.kick * (1 + 5 * k) * dpr : 0;
+    if (amt > 0.4) {
+      // Colour fringes: a red and a blue silhouette pushed apart, original on top.
+      const fringe = (idx: number, color: string, dx: number) => {
+        const s = scratch(idx, w, h);
+        s.ctx.drawImage(src, 0, 0);
+        s.ctx.globalCompositeOperation = "source-in";
+        s.ctx.fillStyle = color; s.ctx.fillRect(0, 0, w, h);
+        viewCtx.globalAlpha = 0.6;
+        viewCtx.drawImage(s.c, dx, 0);
+      };
+      fringe(2, "rgb(255,50,50)", -amt);
+      fringe(3, "rgb(60,130,255)", amt);
+      viewCtx.globalAlpha = 1;
+    }
+    viewCtx.drawImage(src, 0, 0);
+    if (tune.vignette) {
+      viewCtx.save();
+      viewCtx.globalCompositeOperation = "destination-out";
+      viewCtx.translate(w / 2, h / 2); viewCtx.scale(w / 2, h / 2); // ellipse that fits any aspect
+      const g = viewCtx.createRadialGradient(0, 0, 0.45, 0, 0, 1.42);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, `rgba(0,0,0,${(0.3 + 0.6 * k).toFixed(3)})`);
+      viewCtx.fillStyle = g; viewCtx.fillRect(-1, -1, 2, 2);
+      viewCtx.restore();
+    }
+    if (tune.grain) {
+      if (!grainTile) {
+        grainTile = document.createElement("canvas");
+        grainTile.width = grainTile.height = 96;
+        const gc = grainTile.getContext("2d")!, id = gc.createImageData(96, 96);
+        for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; }
+        gc.putImageData(id, 0, 0);
+      }
+      const pat = viewCtx.createPattern(grainTile, "repeat");
+      if (pat) {
+        const rx = Math.floor(Math.random() * 96), ry = Math.floor(Math.random() * 96);
+        viewCtx.save();
+        viewCtx.globalCompositeOperation = "source-atop"; // only where the picture is
+        viewCtx.globalAlpha = 0.04 + 0.14 * k;
+        viewCtx.translate(-rx, -ry); viewCtx.fillStyle = pat; viewCtx.fillRect(rx, ry, w, h);
+        viewCtx.restore();
+      }
+    }
+  }
+
+  function applyCycle(now: number) {
+    if (tune.cycle) {
+      const deg = ((now / 1000) * (4 + 20 * (tune.strength / 100))) % 360; // 4–24 °/s
+      canvas.style.filter = `hue-rotate(${deg.toFixed(1)}deg)`;
+      cycleApplied = true;
+    } else if (cycleApplied) {
+      canvas.style.filter = "";
+      cycleApplied = false;
+    }
+  }
+
+  // Auto mode: every N seconds of PLAYBACK move to the next enabled mode with a
+  // short cross-fade (the old frame fades out over the new one). The mode the
+  // user picked is not overwritten — Auto never changes the saved choice.
+  function beginFade(now: number) {
+    if (!fadeSnap) fadeSnap = document.createElement("canvas");
+    fadeSnap.width = canvas.width; fadeSnap.height = canvas.height;
+    fadeSnap.getContext("2d")!.drawImage(canvas, 0, 0);
+    fadeStart = now;
+  }
+  function autoTick(now: number) {
+    if (!tune.auto || externallyPaused || audio.paused || document.hidden) { autoSince = now; return; }
+    if (now - autoSince < tune.autoSecs * 1000) return;
+    autoSince = now;
+    const enabled = getEnabledVizModes();
+    if (enabled.length < 2) return;
+    beginFade(now);
+    setMode(nextAutoMode(enabled, mode), true, false);
+  }
+  function drawFade(now: number, w: number, h: number) {
+    if (!fadeSnap || !fadeStart) return;
+    const dur = tune.safe ? 1600 : 1000;
+    const p = (now - fadeStart) / dur;
+    if (p >= 1) { fadeSnap = null; fadeStart = 0; return; }
+    viewCtx.save();
+    viewCtx.globalCompositeOperation = "source-over";
+    viewCtx.globalAlpha = (1 - p) * (1 - p);
+    viewCtx.drawImage(fadeSnap, 0, 0, w, h);
+    viewCtx.restore();
+  }
+
+  function draw() {
+    const w = canvas.width, h = canvas.height;
+    if (!w || !h) return;
+    const now = performance.now();
+    updateRhythm(now);
+    autoTick(now);
+    const post = needsPost();
+    if (post !== usingBuf) setBuffering(post);
+    if (post && bufCanvas && (bufCanvas.width !== w || bufCanvas.height !== h)) { bufCanvas.width = w; bufCanvas.height = h; }
+    g2d = post && bufCtx ? bufCtx : viewCtx;
+    drawMode();
+    g2d = viewCtx;
+    if (post) compose(w, h, now);
+    applyCycle(now);
+    drawFade(now, w, h);
+  }
+
   function loop() {
     raf = requestAnimationFrame(loop);
     draw();
@@ -3775,11 +3989,14 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     if (!raf) loop();
   }
 
-  function setMode(m: VizMode, silent = false) {
+  function setMode(m: VizMode, silent = false, persist = true) {
     mode = m;
     levels = [];
     peakHold = [];
-    localStorage.setItem("melo-viz-mode", m);
+    if (persist) {
+      localStorage.setItem("melo-viz-mode", m);
+      autoSince = performance.now(); // a manual pick restarts Auto's countdown
+    }
   }
 
   function buildMenu() {
@@ -3870,6 +4087,9 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     if (!container) return;
     canvas = ensureCanvas(container);
     g2d = canvas.getContext("2d")!;
+    viewCtx = g2d;
+    cycleApplied = false; // new element: its filter starts clean
+    setBuffering(usingBuf);
     observeCanvasSize(); // disconnects the old observer first
     resize();
     bindContainer();
@@ -3890,6 +4110,8 @@ export function setupVisualizer(audio: HTMLAudioElement) {
 
   busOn("melo:viz-pref-changed", () => {
     fx = fxFromStorage();
+    tune = effectiveTuning(readVizTuning(localStorage, prefersReducedMotion()));
+    autoSince = performance.now();
     const enabled = getEnabledVizModes();
     if (!enabled.includes(mode)) {
       setMode(enabled[0], true);

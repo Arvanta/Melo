@@ -64,6 +64,20 @@ export const SETTINGS: SettingDef[] = [
   { name: "vizPale",     storage: "melo-viz-pale",     type: "bool", def: false },
   // 0 is a legal value — readers must not collapse it into the default.
   { name: "vizSmoothing", storage: "melo-viz-smoothing", type: "int", def: 50, min: 0, max: 100, step: 5 },
+  // Tuning + optional effects. Everything optional is OFF; sliders start neutral.
+  { name: "vizSens",     storage: "melo-viz-sens",     type: "int", def: 100, min: 25, max: 200, step: 5 },
+  { name: "vizMotion",   storage: "melo-viz-motion",   type: "int", def: 100, min: 20, max: 150, step: 5 },
+  { name: "vizPalette",  storage: "melo-viz-palette",  type: "bool", def: false },
+  // Unset = follow the OS "reduce motion" preference (see viz-settings.ts); an explicit choice wins.
+  { name: "vizSafe",     storage: "melo-viz-safe",     type: "bool", def: false },
+  { name: "vizAuto",     storage: "melo-viz-auto",     type: "bool", def: false },
+  { name: "vizAutoSecs", storage: "melo-viz-autosecs", type: "int", def: 30, min: 10, max: 300, step: 5 },
+  { name: "vizVignette", storage: "melo-viz-vignette", type: "bool", def: false },
+  { name: "vizGrain",    storage: "melo-viz-grain",    type: "bool", def: false },
+  { name: "vizCycle",    storage: "melo-viz-cycle",    type: "bool", def: false },
+  { name: "vizSymmetry", storage: "melo-viz-symmetry", type: "bool", def: false },
+  { name: "vizChroma",   storage: "melo-viz-chroma",   type: "bool", def: false },
+  { name: "vizFxStrength", storage: "melo-viz-fxstrength", type: "int", def: 50, min: 0, max: 100, step: 5 },
 ];
 
 const byName = new Map<string, SettingDef>(SETTINGS.map(s => [s.name, s]));

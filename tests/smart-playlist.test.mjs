@@ -29,6 +29,39 @@ test("rules are described for humans", () => {
   assert.equal(S.describeRule(rule("is", 0)), "Rating is unrated");
   assert.equal(S.describeRules({ rules: [rule("is", 5), rule("is", 0)], matchAll: false, sort: "title", limit: 20 }), "Rating is 5★ or Rating is unrated · first 20");
 });
+const norm = (...rules) => S.normalizeSmartRules({ rules, matchAll: true, sort: "title", limit: null });
+const tr = (field, op, text) => ({ field, op, value: 0, value2: 0, text });
+const nr = (field, op, value, value2 = 0) => ({ field, op, value, value2 });
+test("new fields: text is trimmed and required, ops must fit the field", () => {
+  assert.equal(norm(tr("genre", "contains", "  Rock ")).ok.rules[0].text, "Rock");
+  assert.ok(norm(tr("artist", "is", "   ")).error);
+  assert.ok(norm(tr("album", "atLeast", "x")).error);
+  assert.ok(norm(tr("genre", "contains", "x".repeat(S.MAX_SMART_TEXT + 1))).error);
+  assert.ok(norm(nr("rating", "lessThan", 3)).error, "lessThan is for year / plays");
+  assert.ok(norm(nr("lastPlayed", "atLeast", 3)).error);
+  assert.ok(norm(nr("lastPlayed", "within", 0)).error, "days must be >= 1");
+  assert.deepEqual(norm(nr("lastPlayed", "never", 9)).ok.rules[0], { field: "lastPlayed", op: "never", value: 0, value2: 0 });
+  assert.deepEqual(norm(nr("year", "between", 2010, 1990)).ok.rules[0], { field: "year", op: "between", value: 1990, value2: 2010 });
+  assert.equal(norm(nr("year", "is", 99999)).ok.rules[0].value, 3000, "clamped");
+  assert.equal(norm(nr("lastPlayed", "notWithin", 999999)).ok.rules[0].value, S.MAX_SMART_DAYS);
+});
+test("new fields: defaults, op lists and descriptions", () => {
+  assert.deepEqual(S.opsForField("genre").map(o => o.id), ["is", "contains", "isNot", "notContains"]);
+  assert.deepEqual(S.opsForField("lastPlayed").map(o => o.id), ["within", "notWithin", "never"]);
+  assert.ok(S.opsForField("plays").some(o => o.id === "lessThan"));
+  assert.ok(!S.opsForField("rating").some(o => o.id === "lessThan"));
+  for (const f of S.SMART_FIELDS) {
+    const d = S.defaultRuleFor(f.id);
+    assert.equal(d.field, f.id);
+    if (S.fieldKind(f.id) !== "text") assert.ok(norm(d).ok, `default ${f.id} rule is valid`);
+  }
+  assert.equal(S.describeRule(tr("genre", "contains", "Rock")), "Genre contains “Rock”");
+  assert.equal(S.describeRule(nr("plays", "lessThan", 2)), "Play count is less than 2");
+  assert.equal(S.describeRule(nr("lastPlayed", "notWithin", 30)), "Last played is not within the last 30 days");
+  assert.equal(S.describeRule(nr("lastPlayed", "within", 1)), "Last played is within the last 1 day");
+  assert.equal(S.describeRule(nr("lastPlayed", "never", 0)), "Never played");
+  assert.equal(S.describeRule(nr("year", "between", 1990, 2000)), "Year 1990–2000");
+});
 test("library.ts treats smart playlists as read-only and offers the dialog", () => {
   const lib = read("src/library.ts");
   assert.match(lib, /isReadOnlyPlaylist = /);

@@ -1,4 +1,5 @@
 import { perfNote } from "./perf-log";
+import { extractPalette, fillPalette, rgbCss, PALETTE_SIZE, type RGB } from "./viz-palette";
 let nodePolyfilled = false;
 async function polyfillNode() {
   if (nodePolyfilled) return;
@@ -162,6 +163,39 @@ export function extractDominantColor(coverSrc: string): Promise<{ r: number; g: 
 // recent request authoritative.
 let ambientThemeToken = 0;
 
+// Up to five clearly different colours from the artwork, for the visualizer's
+// "Cover palette" option. Cached per artwork like the dominant colour.
+const paletteCache = new Map<string, Promise<RGB[]>>();
+export function extractCoverPalette(coverSrc: string): Promise<RGB[]> {
+  if (!coverSrc) return Promise.resolve([]);
+  const hit = paletteCache.get(coverSrc);
+  if (hit) return hit;
+  const job = new Promise<RGB[]>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve([]);
+        canvas.width = 48; canvas.height = 48;
+        ctx.drawImage(img, 0, 0, 48, 48);
+        resolve(fillPalette(extractPalette(ctx.getImageData(0, 0, 48, 48).data, PALETTE_SIZE), PALETTE_SIZE));
+      } catch { paletteCache.delete(coverSrc); resolve([]); }
+    };
+    img.onerror = () => { paletteCache.delete(coverSrc); resolve([]); };
+    img.src = coverSrc;
+  });
+  paletteCache.set(coverSrc, job);
+  if (paletteCache.size > 64) {
+    const oldest = paletteCache.keys().next().value;
+    if (oldest !== undefined) paletteCache.delete(oldest);
+  }
+  return job;
+}
+
+const clearVizPalette = (doc: HTMLElement) => { for (let i = 1; i <= PALETTE_SIZE; i++) doc.style.removeProperty(`--viz-c${i}`); };
+
 export async function applyDynamicAmbientTheme(coverSrc: string | null) {
   const token = ++ambientThemeToken;
   const enabled = localStorage.getItem("melo-dynamic-theme") !== "0";
@@ -172,11 +206,15 @@ export async function applyDynamicAmbientTheme(coverSrc: string | null) {
     doc.style.removeProperty("--accent");
     doc.style.removeProperty("--visualizer");
     doc.style.removeProperty("--accent-glow");
+    clearVizPalette(doc);
     return;
   }
 
-  const col = await extractDominantColor(coverSrc);
+  const [col, palette] = await Promise.all([extractDominantColor(coverSrc), extractCoverPalette(coverSrc)]);
   if (token !== ambientThemeToken) return; // superseded by a newer request
+  // --viz-c1..c5: the cover's palette (empty for a grey cover → the visualizer keeps one colour).
+  clearVizPalette(doc);
+  palette.forEach((c, i) => doc.style.setProperty(`--viz-c${i + 1}`, rgbCss(c)));
   perfNote(`dynamic theme: ${/^data:/i.test(coverSrc) ? "data" : "url"} art -> ${col ? `rgb(${col.r},${col.g},${col.b})` : "no colour"}`);
   if (col) {
     const rgbStr = `rgb(${col.r}, ${col.g}, ${col.b})`;
@@ -187,5 +225,6 @@ export async function applyDynamicAmbientTheme(coverSrc: string | null) {
     doc.style.removeProperty("--accent");
     doc.style.removeProperty("--visualizer");
     doc.style.removeProperty("--accent-glow");
+    clearVizPalette(doc);
   }
 }

@@ -1974,7 +1974,6 @@ pub struct HomeData {
     repeat_tracks: Vec<HomeTrack>,
     decades: Vec<HomeDecade>,
     long_count: i64,
-    on_this_day: Vec<OnThisDay>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1991,14 +1990,6 @@ pub struct HomeTrack {
 pub struct HomeDecade {
     decade: i64,
     count: i64,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OnThisDay {
-    year: i64,
-    seconds: f64,
-    track: Option<DbTrack>,
 }
 
 const TRACK_COLS_T: &str = "t.id,t.path,t.title,t.artist,t.album_artist,t.album,t.genre,t.year,t.duration,t.artwork_path,t.codec,t.specs,t.replay_gain";
@@ -2205,34 +2196,7 @@ fn query_home(conn: &Connection, artist_kind: &str, limit: i64, rank_limit: i64,
     let long_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM tracks WHERE library_owned=1 AND duration>=?1", params![HOME_LONG_SECS], |r| r.get(0))
         .unwrap_or(0);
-    // "On this day": the same month/day in earlier years (local time).
-    let on_this_day: Vec<OnThisDay> = {
-        let day_match = "strftime('%m-%d',l.started_at/1000,'unixepoch','localtime')=strftime('%m-%d','now','localtime')";
-        let mut years: Vec<(i64, f64)> = Vec::new();
-        {
-            let sql = format!(
-                "SELECT CAST(strftime('%Y',l.started_at/1000,'unixepoch','localtime') AS INTEGER) AS y,SUM(l.seconds) FROM listen_log l \
-                 WHERE {} AND CAST(strftime('%Y',l.started_at/1000,'unixepoch','localtime') AS INTEGER)<CAST(strftime('%Y','now','localtime') AS INTEGER) \
-                 GROUP BY y ORDER BY y DESC LIMIT 3",
-                day_match
-            );
-            let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?))).map_err(|e| e.to_string())?;
-            years.extend(rows.filter_map(log_skipped));
-        }
-        let mut out = Vec::new();
-        for (year, seconds) in years {
-            let sql = format!(
-                "SELECT {} FROM listen_log l JOIN tracks t ON t.id=l.track_id WHERE {} AND CAST(strftime('%Y',l.started_at/1000,'unixepoch','localtime') AS INTEGER)=?1 \
-                 AND t.library_owned=1 GROUP BY t.id ORDER BY SUM(l.seconds) DESC LIMIT 1",
-                TRACK_COLS_T, day_match
-            );
-            let track = conn.query_row(&sql, params![year], row_track).optional().map_err(|e| e.to_string())?;
-            out.push(OnThisDay { year, seconds, track });
-        }
-        out
-    };
-    Ok(HomeData { recently_played_tracks, recently_added, top_artists, top_albums, total_seconds, never_played, forgotten, last_track, top_tracks, repeat_tracks, decades, long_count, on_this_day })
+    Ok(HomeData { recently_played_tracks, recently_added, top_artists, top_albums, total_seconds, never_played, forgotten, last_track, top_tracks, repeat_tracks, decades, long_count })
 }
 
 /// Runs on the blocking pool with its own read connection (like `library_groups`).
@@ -5149,13 +5113,20 @@ const MAX_SMART_LIMIT: u32 = 100_000;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmartRule {
-    /// Only "rating" for now; the structure leaves room for more fields.
+    /// rating | genre | artist | album | year | plays | lastPlayed
     pub field: String,
-    /// is | isNot | atLeast | atMost | between
+    /// rating / year / plays: is | isNot | atLeast | atMost | between
+    /// (year / plays also lessThan | greaterThan);
+    /// genre / artist / album: is | isNot | contains | notContains;
+    /// lastPlayed: within | notWithin | never (value = number of days).
     pub op: String,
+    #[serde(default)]
     pub value: i64,
     #[serde(default)]
     pub value2: i64,
+    /// Text of the genre / artist / album rules (case-insensitive).
+    #[serde(default)]
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -5165,7 +5136,7 @@ pub struct SmartRules {
     /// true: every rule must match; false: any rule.
     #[serde(default = "smart_default_match_all")]
     pub match_all: bool,
-    /// title | artist | rating-desc | added-desc | plays-desc
+    /// title | artist | rating-desc | added-desc | plays-desc | played-desc
     #[serde(default = "smart_default_sort")]
     pub sort: String,
     #[serde(default)]
@@ -5175,8 +5146,12 @@ pub struct SmartRules {
 fn smart_default_match_all() -> bool { true }
 fn smart_default_sort() -> String { "title".into() }
 
-/// Checks and normalises rules from the UI (values are inserted into SQL as
-/// integers, so everything is range-checked here).
+const SMART_TEXT_MAX: usize = 200;
+const SMART_MAX_DAYS: i64 = 36_500;
+
+/// Checks and normalises rules from the UI. Numbers are inserted into SQL as
+/// integers (so they are range-checked here); text is always BOUND, never
+/// spliced into the statement.
 pub fn validate_smart_rules(input: &SmartRules) -> Result<SmartRules, String> {
     if input.rules.is_empty() {
         return Err("Add at least one rule".into());
@@ -5186,25 +5161,56 @@ pub fn validate_smart_rules(input: &SmartRules) -> Result<SmartRules, String> {
     }
     let mut rules = Vec::new();
     for r in &input.rules {
-        if r.field != "rating" {
-            return Err(format!("Unknown rule field \"{}\"", r.field));
-        }
-        if !matches!(r.op.as_str(), "is" | "isNot" | "atLeast" | "atMost" | "between") {
-            return Err(format!("Unknown rule \"{}\"", r.op));
-        }
-        if !(0..=5).contains(&r.value) || !(0..=5).contains(&r.value2) {
-            return Err("Stars must be between 0 and 5".into());
-        }
         let mut rule = r.clone();
+        let numeric_ops = |extra: bool| -> bool {
+            matches!(r.op.as_str(), "is" | "isNot" | "atLeast" | "atMost" | "between") || (extra && matches!(r.op.as_str(), "lessThan" | "greaterThan"))
+        };
+        match r.field.as_str() {
+            "rating" => {
+                if !numeric_ops(false) { return Err(format!("Unknown rule \"{}\"", r.op)); }
+                if !(0..=5).contains(&r.value) || !(0..=5).contains(&r.value2) {
+                    return Err("Stars must be between 0 and 5".into());
+                }
+                rule.text.clear();
+            }
+            "year" | "plays" => {
+                if !numeric_ops(true) { return Err(format!("Unknown rule \"{}\"", r.op)); }
+                let max = if r.field == "year" { 3000 } else { 1_000_000 };
+                if !(0..=max).contains(&r.value) || !(0..=max).contains(&r.value2) {
+                    return Err(format!("The {} must be between 0 and {max}", if r.field == "year" { "year" } else { "play count" }));
+                }
+                rule.text.clear();
+            }
+            "genre" | "artist" | "album" => {
+                if !matches!(r.op.as_str(), "is" | "isNot" | "contains" | "notContains") { return Err(format!("Unknown rule \"{}\"", r.op)); }
+                let text = r.text.trim().to_string();
+                if text.is_empty() { return Err(format!("Type a {} for the rule", r.field)); }
+                if text.chars().count() > SMART_TEXT_MAX { return Err(format!("A rule's text can be at most {SMART_TEXT_MAX} characters")); }
+                rule.text = text;
+                rule.value = 0;
+                rule.value2 = 0;
+            }
+            "lastPlayed" => {
+                if !matches!(r.op.as_str(), "within" | "notWithin" | "never") { return Err(format!("Unknown rule \"{}\"", r.op)); }
+                if r.op == "never" {
+                    rule.value = 0;
+                } else if !(1..=SMART_MAX_DAYS).contains(&r.value) {
+                    return Err(format!("Days must be between 1 and {SMART_MAX_DAYS}"));
+                }
+                rule.value2 = 0;
+                rule.text.clear();
+            }
+            other => return Err(format!("Unknown rule field \"{other}\"")),
+        }
         if rule.op == "between" {
             if rule.value > rule.value2 { std::mem::swap(&mut rule.value, &mut rule.value2); }
-        } else {
+        } else if rule.field != "lastPlayed" {
             rule.value2 = 0;
         }
         rules.push(rule);
     }
     let sort = match input.sort.as_str() {
-        "title" | "artist" | "rating-desc" | "added-desc" | "plays-desc" => input.sort.clone(),
+        "title" | "artist" | "rating-desc" | "added-desc" | "plays-desc" | "played-desc" => input.sort.clone(),
         other => return Err(format!("Unknown sort \"{other}\"")),
     };
     let limit = match input.limit {
@@ -5215,29 +5221,60 @@ pub fn validate_smart_rules(input: &SmartRules) -> Result<SmartRules, String> {
     Ok(SmartRules { rules, match_all: input.match_all, sort, limit })
 }
 
-fn smart_condition(r: &SmartRule) -> String {
+fn smart_numeric(col: &str, r: &SmartRule) -> String {
     match r.op.as_str() {
-        "is" => format!("rating = {}", r.value),
-        "isNot" => format!("rating <> {}", r.value),
-        "atLeast" => format!("rating >= {}", r.value),
-        "atMost" => format!("rating <= {}", r.value),
-        _ => format!("rating BETWEEN {} AND {}", r.value, r.value2),
+        "is" => format!("{col} = {}", r.value),
+        "isNot" => format!("{col} <> {}", r.value),
+        "atLeast" => format!("{col} >= {}", r.value),
+        "atMost" => format!("{col} <= {}", r.value),
+        "lessThan" => format!("{col} < {}", r.value),
+        "greaterThan" => format!("{col} > {}", r.value),
+        _ => format!("{col} BETWEEN {} AND {}", r.value, r.value2),
     }
 }
 
-/// `SELECT id ...` for already validated rules.
-fn smart_select_sql(rules: &SmartRules) -> String {
+/// One rule as a SQL condition; text is pushed to `binds` and referenced as ?N.
+fn smart_condition(r: &SmartRule, now: i64, binds: &mut Vec<String>) -> String {
+    match r.field.as_str() {
+        "genre" | "artist" | "album" => {
+            let negate = matches!(r.op.as_str(), "isNot" | "notContains");
+            let like = matches!(r.op.as_str(), "contains" | "notContains");
+            binds.push(if like { format!("%{}%", like_escape(&r.text)) } else { r.text.clone() });
+            let n = binds.len();
+            let test = |col: &str| if like { format!("{col} LIKE ?{n} ESCAPE '$'") } else { format!("{col} = ?{n} COLLATE NOCASE") };
+            let inner = if r.field == "artist" { format!("{} OR {}", test("artist"), test("album_artist")) } else { test(&r.field) };
+            if negate { format!("NOT ({inner})") } else { inner }
+        }
+        "year" => smart_numeric("year", r),
+        "plays" => smart_numeric("play_count", r),
+        "lastPlayed" => {
+            let cutoff = now - r.value * 24 * 60 * 60 * 1000;
+            match r.op.as_str() {
+                "within" => format!("last_played_at IS NOT NULL AND last_played_at >= {cutoff}"),
+                "notWithin" => format!("(last_played_at IS NULL OR last_played_at < {cutoff})"),
+                _ => "last_played_at IS NULL AND play_count = 0".to_string(),
+            }
+        }
+        _ => smart_numeric("rating", r),
+    }
+}
+
+/// `SELECT id ...` for already validated rules, plus the text values to bind.
+/// `now` (ms) anchors the relative "last played" rules.
+fn smart_select_sql(rules: &SmartRules, now: i64) -> (String, Vec<String>) {
     let glue = if rules.match_all { " AND " } else { " OR " };
-    let cond = rules.rules.iter().map(|r| format!("({})", smart_condition(r))).collect::<Vec<_>>().join(glue);
+    let mut binds = Vec::new();
+    let cond = rules.rules.iter().map(|r| format!("({})", smart_condition(r, now, &mut binds))).collect::<Vec<_>>().join(glue);
     let order = match rules.sort.as_str() {
         "artist" => "artist COLLATE NOCASE, album COLLATE NOCASE, title COLLATE NOCASE, id",
         "rating-desc" => "rating DESC, title COLLATE NOCASE, id",
         "added-desc" => "added_at DESC, id",
         "plays-desc" => "play_count DESC, title COLLATE NOCASE, id",
+        "played-desc" => "COALESCE(last_played_at,0) DESC, title COLLATE NOCASE, id",
         _ => "title COLLATE NOCASE, artist COLLATE NOCASE, id",
     };
     let limit = rules.limit.map(|n| format!(" LIMIT {n}")).unwrap_or_default();
-    format!("SELECT id FROM tracks WHERE library_owned=1 AND ({cond}) ORDER BY {order}{limit}")
+    (format!("SELECT id FROM tracks WHERE library_owned=1 AND ({cond}) ORDER BY {order}{limit}"), binds)
 }
 
 fn read_smart_rules(conn: &Connection, playlist_id: &str) -> Result<Option<SmartRules>, String> {
@@ -5254,8 +5291,9 @@ fn read_smart_rules(conn: &Connection, playlist_id: &str) -> Result<Option<Smart
 /// Re-evaluates one smart playlist; writes only when the result changed.
 fn refresh_smart_playlist(conn: &Connection, playlist_id: &str, rules: &SmartRules) -> Result<(), String> {
     let wanted: Vec<String> = {
-        let mut stmt = conn.prepare(&smart_select_sql(rules)).map_err(|e| e.to_string())?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+        let (sql, binds) = smart_select_sql(rules, now_ms());
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(binds.iter()), |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
         rows.filter_map(log_skipped).collect()
     };
     sync_playlist_entries(conn, playlist_id, &wanted)
@@ -5822,12 +5860,13 @@ mod smart_tests {
         conn.execute("UPDATE tracks SET title=?2,rating=?3 WHERE id=?1", params![t.id, title, rating]).unwrap();
         t.id
     }
-    fn rule(op: &str, a: i64, b: i64) -> SmartRule { SmartRule { field: "rating".into(), op: op.into(), value: a, value2: b } }
+    fn rule(op: &str, a: i64, b: i64) -> SmartRule { SmartRule { field: "rating".into(), op: op.into(), value: a, value2: b, text: String::new() } }
     fn rules(rs: Vec<SmartRule>, all: bool, sort: &str, limit: Option<u32>) -> SmartRules { SmartRules { rules: rs, match_all: all, sort: sort.into(), limit } }
     fn ids(conn: &Connection, r: &SmartRules) -> Vec<String> {
         let v = validate_smart_rules(r).unwrap();
-        let mut stmt = conn.prepare(&smart_select_sql(&v)).unwrap();
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        let (sql, binds) = smart_select_sql(&v, now_ms());
+        let mut stmt = conn.prepare(&sql).unwrap();
+        let rows = stmt.query_map(rusqlite::params_from_iter(binds.iter()), |r| r.get::<_, String>(0)).unwrap();
         rows.map(|x| x.unwrap()).collect()
     }
     fn titles(conn: &Connection, r: &SmartRules) -> Vec<String> {
@@ -5959,6 +5998,82 @@ mod smart_tests {
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id='good'", [], |x| x.get(0)).unwrap();
         assert_eq!(n, 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn trule(field: &str, op: &str, text: &str) -> SmartRule { SmartRule { field: field.into(), op: op.into(), value: 0, value2: 0, text: text.into() } }
+    fn nrule(field: &str, op: &str, a: i64, b: i64) -> SmartRule { SmartRule { field: field.into(), op: op.into(), value: a, value2: b, text: String::new() } }
+    fn set(conn: &Connection, title: &str, sql_set: &str) {
+        conn.execute(&format!("UPDATE tracks SET {sql_set} WHERE title=?1"), params![title]).unwrap();
+    }
+
+    #[test]
+    fn text_and_year_rules() {
+        let (dir, conn) = db();
+        add(&dir, &conn, "a", 0, true);
+        add(&dir, &conn, "b", 0, true);
+        add(&dir, &conn, "c", 0, true);
+        set(&conn, "a", "genre='Rock',artist='The Band',album_artist='The Band',album='Live 100%',year=1999");
+        set(&conn, "b", "genre='Jazz',artist='Solo',album_artist='Various',album='Live 1000',year=2010");
+        set(&conn, "c", "genre='rock & roll',artist='Other',album_artist='The Band',album='x',year=0");
+        let q = |rs: Vec<SmartRule>, all: bool| titles(&conn, &rules(rs, all, "title", None));
+        assert_eq!(q(vec![trule("genre", "is", "ROCK")], true), vec!["a"], "is = whole value, any case");
+        assert_eq!(q(vec![trule("genre", "contains", "rock")], true), vec!["a", "c"]);
+        assert_eq!(q(vec![trule("genre", "isNot", "rock")], true), vec!["b", "c"]);
+        assert_eq!(q(vec![trule("genre", "notContains", "rock")], true), vec!["b"]);
+        assert_eq!(q(vec![trule("artist", "is", "the band")], true), vec!["a", "c"], "artist also matches the album artist");
+        assert_eq!(q(vec![trule("artist", "isNot", "the band")], true), vec!["b"]);
+        assert_eq!(q(vec![trule("album", "contains", "100%")], true), vec!["a"], "% is literal");
+        assert_eq!(q(vec![trule("album", "contains", "_ive")], true), Vec::<String>::new(), "_ is literal");
+        assert_eq!(q(vec![trule("album", "is", "x' OR '1'='1")], true), Vec::<String>::new(), "text is bound, not spliced");
+        assert_eq!(q(vec![nrule("year", "atLeast", 2000, 0)], true), vec!["b"]);
+        assert_eq!(q(vec![nrule("year", "between", 2010, 1990)], true), vec!["a", "b"]);
+        assert_eq!(q(vec![nrule("year", "lessThan", 2000, 0)], true), vec!["a", "c"], "year 0 (unknown) counts as < 2000");
+        assert_eq!(q(vec![trule("genre", "contains", "rock"), nrule("year", "greaterThan", 1000, 0)], true), vec!["a"]);
+        assert_eq!(q(vec![trule("genre", "is", "jazz"), trule("genre", "is", "rock")], false), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn play_count_and_last_played_rules() {
+        let (dir, conn) = db();
+        let day = 24 * 60 * 60 * 1000_i64;
+        let now = now_ms();
+        for t in ["fresh", "old", "never", "loved"] { add(&dir, &conn, t, 0, true); }
+        set(&conn, "fresh", &format!("play_count=1,last_played_at={}", now - 2 * day));
+        set(&conn, "old", &format!("play_count=5,last_played_at={}", now - 60 * day));
+        set(&conn, "loved", &format!("play_count=40,last_played_at={}", now - 10 * day));
+        let q = |rs: Vec<SmartRule>| titles(&conn, &rules(rs, true, "title", None));
+        assert_eq!(q(vec![nrule("plays", "lessThan", 2, 0)]), vec!["fresh", "never"]);
+        assert_eq!(q(vec![nrule("plays", "greaterThan", 4, 0)]), vec!["loved", "old"]);
+        assert_eq!(q(vec![nrule("plays", "is", 0, 0)]), vec!["never"]);
+        assert_eq!(q(vec![nrule("lastPlayed", "within", 30, 0)]), vec!["fresh", "loved"]);
+        assert_eq!(q(vec![nrule("lastPlayed", "notWithin", 30, 0)]), vec!["never", "old"], "never-played tracks have not been played in 30 days either");
+        assert_eq!(q(vec![nrule("lastPlayed", "never", 0, 0)]), vec!["never"]);
+        // The classic "loved but forgotten" list.
+        assert_eq!(q(vec![nrule("plays", "atLeast", 3, 0), nrule("lastPlayed", "notWithin", 30, 0)]), vec!["old"]);
+        // Most recently played first.
+        assert_eq!(titles(&conn, &rules(vec![nrule("plays", "atLeast", 1, 0)], true, "played-desc", None)), vec!["fresh", "loved", "old"]);
+    }
+
+    #[test]
+    fn new_rule_fields_are_validated() {
+        let ok = |r: SmartRule| validate_smart_rules(&rules(vec![r], true, "title", None));
+        assert!(ok(trule("genre", "contains", "  ")).is_err(), "empty text");
+        assert!(ok(trule("genre", "atLeast", "x")).is_err(), "numeric op on a text field");
+        assert!(ok(trule("album", "contains", &"x".repeat(SMART_TEXT_MAX + 1))).is_err());
+        assert!(ok(trule("rating", "contains", "x")).is_err());
+        assert!(ok(nrule("rating", "lessThan", 3, 0)).is_err(), "lessThan is for year / plays");
+        assert!(ok(nrule("year", "is", 3001, 0)).is_err());
+        assert!(ok(nrule("plays", "atLeast", -1, 0)).is_err());
+        assert!(ok(nrule("lastPlayed", "within", 0, 0)).is_err());
+        assert!(ok(nrule("lastPlayed", "within", SMART_MAX_DAYS + 1, 0)).is_err());
+        assert!(ok(nrule("lastPlayed", "atLeast", 3, 0)).is_err());
+        assert!(ok(nrule("lastPlayed", "never", 99, 0)).is_ok());
+        assert!(ok(nrule("year", "lessThan", 2000, 0)).is_ok());
+        let cleaned = ok(trule("genre", "contains", "  Rock ")).unwrap();
+        assert_eq!(cleaned.rules[0].text, "Rock");
+        // Rules saved before these fields existed (no "text") still load.
+        let old: SmartRules = serde_json::from_str(r#"{"rules":[{"field":"rating","op":"atLeast","value":4,"value2":0}],"matchAll":true,"sort":"title","limit":null}"#).unwrap();
+        assert_eq!(old.rules[0].text, "");
     }
 }
 

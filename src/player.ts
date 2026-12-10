@@ -4,6 +4,7 @@ import { applyDynamicAmbientTheme } from "./cover";
 import { getAudioGraph } from "./audio-graph";
 import { findHook } from "./skin";
 import { dbQueueTotal, perfNote, perfProbeFile } from "./perf-log";
+import { readPlayModes, savePlayModes } from "./play-modes";
 
 export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) => void) {
   let btnPlay: HTMLButtonElement, iconPlay: HTMLElement, iconPause: HTMLElement;
@@ -59,8 +60,11 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
   // Generation token: any new play-tracks invalidates a pending full-queue
   // hydration from an earlier fromQueue click.
   let queueGen = 0;
-  let isShuffle = false;
-  let repeatMode: RepeatMode = "off";
+  // Restored from the last run (see play-modes.ts). The queue itself is
+  // restored as it was, never re-shuffled here.
+  const savedModes = readPlayModes();
+  let isShuffle = savedModes.shuffle;
+  let repeatMode: RepeatMode = savedModes.repeat;
   let isSeeking = false;
 
   // ─── Round 76/77: shuffle = a random ORDER, materialised ──────────────
@@ -771,7 +775,10 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
   // Secondary windows can be opened at any time. Reply with the current
   // track and playback position instead of requiring them to be open when
   // the original track-changed event fires.
-  const emitModeState = () => busEmit("melo:mode-state", { shuffle: isShuffle, repeat: repeatMode });
+  const emitModeState = () => {
+    savePlayModes(isShuffle, repeatMode);
+    busEmit("melo:mode-state", { shuffle: isShuffle, repeat: repeatMode });
+  };
   busOn("melo:request-playback-state", () => {
     emitModeState();
     const track = queue[currentIndex] || null;
@@ -980,6 +987,12 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
     btnNext = findHook<HTMLButtonElement>("btnNext", "next")!;
     btnShuffle = findHook<HTMLButtonElement>("btnShuffle", "shuffle")!;
     btnRepeat = findHook<HTMLButtonElement>("btnRepeat", "repeat")!;
+    // Restored modes show on the buttons straight away (also after a skin swap).
+    if (btnShuffle) btnShuffle.classList.toggle("active", isShuffle);
+    if (btnRepeat) {
+      btnRepeat.classList.toggle("active", repeatMode !== "off");
+      if (repeatMode !== "off") btnRepeat.title = repeatMode === "all" ? "Repeat all" : "Repeat one";
+    }
     btnStop = findHook<HTMLButtonElement>("btnStop", "stop");
     syncStopButtonVisibility();
     seekBar = findHook<HTMLInputElement>("seekBar", "seek")!;
@@ -1108,7 +1121,10 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
         iconPause.style.display = playing ? "block" : "none";
       }
       if (btnShuffle) btnShuffle.classList.toggle("active", isShuffle);
-      if (btnRepeat) btnRepeat.classList.toggle("active", repeatMode !== "off");
+      if (btnRepeat) {
+        btnRepeat.classList.toggle("active", repeatMode !== "off");
+        if (repeatMode !== "off") btnRepeat.title = repeatMode === "all" ? "Repeat all" : "Repeat one";
+      }
     }
   }
 

@@ -2818,10 +2818,6 @@ few-px band where scrolled rows peek through. */
 .home-decade-name { font-weight: 700; font-size: 13px; }
 .home-decade-count { font-size: 11px; color: var(--text-muted); }
 .home-decade-play { display: grid; place-items: center; color: var(--accent); }
-.home-otd { display: flex; flex-direction: column; gap: 4px; }
-.home-otd-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 9px; }
-.home-otd-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.home-otd-year { flex: 0 0 44px; font-weight: 800; color: var(--accent); font-size: 13px; }
 .home-cz { border: 1px solid var(--border, rgba(255,255,255,0.12)); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; background: color-mix(in srgb, var(--text) 4%, transparent); }
 .home-cz-title { font-size: 12px; font-weight: 700; margin-bottom: 8px; }
 .home-cz-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; margin: 0 -6px; border-radius: 8px; }
@@ -3178,3 +3174,8 @@ select.te-input { padding-right: 4px; }
   background: color-mix(in srgb, var(--accent) 24%, transparent) !important;
   box-shadow: inset 4px 0 0 var(--accent), inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 65%, transparent) !important;
 }
+
+/* Smart-playlist rule editor: field picker, text and number operands. */
+.smart-rule .smart-field-sel { min-width: 96px; }
+.smart-rule .smart-text { flex: 1 1 120px; min-width: 90px; }
+.smart-rule .smart-num { width: 78px; }

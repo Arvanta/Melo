@@ -2,7 +2,7 @@ import type { Track } from "./types";
 import { busEmit, busOn, isTauri } from "./bus";
 import { bindStarPreview, commonStars, nextStars, starsHtml } from "./rating";
 import { rateTracks, ratingsOf } from "./rating-ui";
-import { SMART_OPS, SMART_SORTS, MAX_SMART_RULES, defaultSmartRules, describeRules, normalizeSmartRules, type SmartRules, type SmartRule, type SmartOp, type SmartSort } from "./smart-rules";
+import { SMART_FIELDS, SMART_SORTS, MAX_SMART_RULES, MAX_SMART_TEXT, defaultSmartRules, defaultRuleFor, describeRules, fieldKind, normalizeSmartRules, opsForField, type SmartRules, type SmartField, type SmartOp, type SmartSort } from "./smart-rules";
 
 const role = new URLSearchParams(location.search).get("panel") || "main";
 
@@ -838,7 +838,10 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       onClick: async () => {
         if (!invoke || !librarySelectedIds.size) return;
         if (currentPlaylistId === QUEUE_ID) {
-          toast("Select a playlist in the Playlist window first — the play queue takes tracks via Play, not Add");
+          // The Playlist window shows the play queue: "add" means the end of it.
+          await queueLibraryTracks(Array.from(librarySelectedIds), "end");
+          librarySelectedIds.clear();
+          updateLibrarySelectionUI();
           return;
         }
         if (isReadOnlyPlaylist(playlists.find(p => p.id === currentPlaylistId))) {
@@ -1229,7 +1232,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         <button type="button" class="btn small ghost smart-add">+ Add rule</button>
         <div class="smart-row2"><label>Sort by <select class="smart-sort">${SMART_SORTS.map(o => `<option value="${o.id}">${esc(o.label)}</option>`).join("")}</select></label>
           <label>Limit <input class="smart-limit" type="number" min="0" max="100000" placeholder="none" /> tracks</label></div>
-        <div class="smart-hint">Tracks follow the rules automatically. “Unrated” means 0 stars.</div>
+        <div class="smart-hint">Tracks follow the rules automatically. Text rules ignore upper/lower case; “Unrated” means 0 stars; a track that was never played counts as not played in the last N days.</div>
         <div class="smart-error" role="alert"></div>
         <div class="confirm-actions">${deleteName !== undefined ? `<button class="btn small danger smart-delete" data-confirm="delete" style="margin-right:auto">Delete</button>` : ""}<button class="btn small" data-confirm="cancel">Cancel</button><button class="btn small primary" data-confirm="ok">${esc(okLabel)}</button></div>
       </div>`;
@@ -1247,22 +1250,32 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       limitInput.value = state.limit ? String(state.limit) : "";
       const starOptions = (v: number) => [0, 1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === v ? "selected" : ""}>${n === 0 ? "Unrated" : "★".repeat(n)}</option>`).join("");
       const paint = () => {
-        rulesBox.innerHTML = state.rules.map((r, i) => `<div class="smart-rule" data-i="${i}">
-          <span class="smart-field">Rating</span>
-          <select data-k="op">${SMART_OPS.map(o => `<option value="${o.id}" ${o.id === r.op ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select>
-          <select data-k="value">${starOptions(r.value)}</select>
-          ${r.op === "between" ? `<span>and</span><select data-k="value2">${starOptions(r.value2)}</select>` : ""}
+        rulesBox.innerHTML = state.rules.map((r, i) => {
+          const kind = fieldKind(r.field);
+          const opSel = `<select data-k="op">${opsForField(r.field).map(o => `<option value="${o.id}" ${o.id === r.op ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`;
+          let operand = "";
+          if (kind === "stars") operand = `<select data-k="value">${starOptions(r.value)}</select>${r.op === "between" ? `<span>and</span><select data-k="value2">${starOptions(r.value2)}</select>` : ""}`;
+          else if (kind === "text") operand = `<input data-k="text" class="smart-text" type="text" maxlength="${MAX_SMART_TEXT}" value="${esc(r.text ?? "")}" placeholder="${esc(SMART_FIELDS.find(f => f.id === r.field)!.label)}" />`;
+          else if (kind === "date") operand = r.op === "never" ? "" : `<input data-k="value" class="smart-num" type="number" min="1" max="36500" value="${r.value}" /><span>days</span>`;
+          else operand = `<input data-k="value" class="smart-num" type="number" min="0" max="${r.field === "year" ? 3000 : 1000000}" value="${r.value}" />${r.op === "between" ? `<span>and</span><input data-k="value2" class="smart-num" type="number" min="0" max="${r.field === "year" ? 3000 : 1000000}" value="${r.value2}" />` : ""}`;
+          return `<div class="smart-rule" data-i="${i}">
+          <select data-k="field" class="smart-field-sel" aria-label="Field">${SMART_FIELDS.map(f => `<option value="${f.id}" ${f.id === r.field ? "selected" : ""}>${esc(f.label)}</option>`).join("")}</select>
+          ${opSel}${operand}
           <button type="button" class="btn small ghost" data-del="${i}" aria-label="Remove rule" ${state.rules.length <= 1 ? "disabled" : ""}>×</button>
-        </div>`).join("");
+        </div>`;
+        }).join("");
         addBtn.disabled = state.rules.length >= MAX_SMART_RULES;
-        rulesBox.querySelectorAll<HTMLSelectElement>("select").forEach(sel => {
-          sel.onchange = () => {
-            const row = sel.closest<HTMLElement>(".smart-rule")!;
+        rulesBox.querySelectorAll<HTMLSelectElement | HTMLInputElement>("select, input").forEach(ctl => {
+          const apply = () => {
+            const row = ctl.closest<HTMLElement>(".smart-rule")!;
             const rule = state.rules[Number(row.dataset.i)];
-            const key = sel.dataset.k as "op" | "value" | "value2";
-            if (key === "op") { rule.op = sel.value as SmartOp; paint(); }
-            else rule[key] = Number(sel.value);
+            const key = ctl.dataset.k as "field" | "op" | "value" | "value2" | "text";
+            if (key === "field") { state.rules[Number(row.dataset.i)] = defaultRuleFor(ctl.value as SmartField); paint(); }
+            else if (key === "op") { rule.op = ctl.value as SmartOp; paint(); }
+            else if (key === "text") rule.text = ctl.value;
+            else rule[key] = Number(ctl.value);
           };
+          if (ctl instanceof HTMLInputElement) ctl.oninput = apply; else ctl.onchange = apply;
         });
         rulesBox.querySelectorAll<HTMLButtonElement>("[data-del]").forEach(b => {
           b.onclick = () => { state.rules.splice(Number(b.dataset.del), 1); paint(); };
@@ -1270,8 +1283,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       };
       paint();
       addBtn.onclick = () => {
-        const rule: SmartRule = { field: "rating", op: "is", value: 0, value2: 0 };
-        state.rules.push(rule);
+        state.rules.push(defaultRuleFor("rating"));
         paint();
       };
       let confirming = false;
@@ -2344,7 +2356,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       trackList.style.position = "relative";
       trackList.style.overflow = "hidden";
       trackList.innerHTML = `<div class="library-playlist-split">
-        <aside class="library-playlist-sidebar" aria-label="Playlists"><div class="library-playlist-sidebar-title"><span>PLAYLISTS</span><button type="button" class="library-smart-btn library-smart-new" id="libNewSmart" title="New smart playlist (rules based on star rating)">+ Smart</button></div>${left}</aside>
+        <aside class="library-playlist-sidebar" aria-label="Playlists"><div class="library-playlist-sidebar-title"><span>PLAYLISTS</span><button type="button" class="library-smart-btn library-smart-new" id="libNewSmart" title="New smart playlist (rules based on rating, genre, artist, album, year and plays)">+ Smart</button></div>${left}</aside>
         <section class="library-playlist-content"><div class="library-playlist-content-head"><b>${esc(selected.name)}</b>${selected.kind === "smart" ? `<span class="library-smart-rules" title="${esc(smartSummary)}">${esc(smartSummary)}</span><button type="button" class="library-smart-btn library-smart-edit" id="libEditSmart">Edit</button>` : ""}${librarySearch ? `<span>matching “${esc(librarySearch)}”</span>` : ""}</div><div class="library-playlist-track-list">${page.total ? rows : `<div class="library-playlists-empty">${librarySearch ? "No matching tracks." : "This playlist is empty."}</div>`}</div></section>
       </div>`;
       trackList.querySelector<HTMLButtonElement>("#libNewSmart")?.addEventListener("click", () => { void createSmartPlaylist(); });
@@ -2392,7 +2404,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
     recentlyPlayedTracks: HomeTrack[]; recentlyAdded: HomeGroup[]; topArtists: HomeGroup[]; topAlbums: HomeGroup[];
     totalSeconds: number; neverPlayed: number; forgotten: number; lastTrack: Track | null;
     topTracks: HomeTrack[]; repeatTracks: HomeTrack[]; decades: { decade: number; count: number }[];
-    longCount: number; onThisDay: { year: number; seconds: number; track: Track | null }[];
+    longCount: number;
   };
   let homeRequest = 0;
   let homeCache: HomeData | null = null;
@@ -2418,7 +2430,6 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
     { id: "recentlyAdded", label: "Recently added" },
     { id: "ranks", label: "Top artists & albums" },
     { id: "tracks", label: "Top tracks & on repeat" },
-    { id: "onThisDay", label: "On this day" },
     { id: "bestArtist", label: "Best of an artist" },
     { id: "decades", label: "Decades" },
     { id: "mixes", label: "Quick mixes" },
@@ -3015,10 +3026,6 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
     const tracksHtml = homeTrackRankHtml("Top tracks", "by plays", data.topTracks, "top") + homeTrackRankHtml("Recently on repeat", "last 30 days", data.repeatTracks, "repeat");
     out.bestArtist = homeBestHtml(data);
     out.tracks = tracksHtml ? `<div class="home-ranks">${tracksHtml}</div>` : "";
-    out.onThisDay = data.onThisDay.length ? `<section class="home-section"><h2 class="home-h2">On this day</h2><div class="home-otd">${data.onThisDay.map((d, i) => {
-      const t = d.track ? normalizeTrack(d.track) : null;
-      return `<div class="home-otd-row"><span class="home-otd-year">${d.year}</span><div class="home-rank-txt"><div class="home-rank-name">${t ? esc(t.title) : "Listening"}</div><div class="home-rank-sub">${t ? esc(t.artist) + " · " : ""}${esc(homeDuration(d.seconds))} that day</div></div>${t ? `<button type="button" class="home-rank-play" data-home-otd="${i}" title="Play ${esc(t.title)}" aria-label="Play ${esc(t.title)}">${iconPlay(12)}</button>` : ""}</div>`;
-    }).join("")}</div></section>` : "";
     out.decades = data.decades.length >= 2 ? `<section class="home-section"><h2 class="home-h2">Decades</h2><div class="home-decades">${data.decades.map(d =>
       `<button type="button" class="home-decade" data-home-decade="${d.decade}" title="Play a shuffled mix from the ${d.decade}s"><span class="home-decade-name">${d.decade}s</span><span class="home-decade-count">${d.count.toLocaleString()} tracks</span><span class="home-decade-play">${iconPlay(11)}</span></button>`).join("")}</div></section>` : "";
     const mixCard = (id: string, title: string, sub: string, tone: string) => `<button type="button" class="home-mix ${tone}" data-home-mix="${id}"><span class="home-mix-txt"><span class="home-mix-title">${esc(title)}</span><span class="home-mix-sub">${esc(sub)}</span></span><span class="home-mix-play">${iconPlay(13)}</span></button>`;
@@ -3158,12 +3165,6 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         void playHomeTrackList(items.map(i => i.track), Number(trackRow.getAttribute("data-home-idx")));
         return;
       }
-      const otd = target.closest<HTMLElement>("[data-home-otd]");
-      if (otd) {
-        const d = data.onThisDay[Number(otd.getAttribute("data-home-otd"))];
-        if (d?.track) void playHomeTrackList([d.track], 0);
-        return;
-      }
       const decade = target.closest<HTMLElement>("[data-home-decade]");
       if (decade) { void playHomeMix("decade:" + decade.getAttribute("data-home-decade")); return; }
       const rangeBtn = target.closest<HTMLElement>("[data-home-range]");
@@ -3219,7 +3220,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       if (target.closest("[data-cz-clear]")) {
         void (async () => {
           if (!invoke) return;
-          if (!await confirmDanger("Clear listening history?", "This deletes the recorded listening time that powers Listening time, Recently on repeat and On this day. Play counts and your library are not affected.", "Clear history", true)) return;
+          if (!await confirmDanger("Clear listening history?", "This deletes the recorded listening time that powers Listening time and Recently on repeat. Play counts and your library are not affected.", "Clear history", true)) return;
           try { await invoke("clear_listen_log"); toast("Listening history cleared"); homeCache = null; void renderLibraryHome(false); }
           catch (e) { toast("Couldn't clear the history: " + String(e)); }
         })();
@@ -4145,17 +4146,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       button.onclick = async event => {
         event.stopPropagation();
         if (!invoke || !button.dataset.addTrack) return;
-        if (currentPlaylistId === QUEUE_ID) {
-          toast("Select a playlist in the Playlist window first — the play queue takes tracks via Play, not Add");
-          return;
-        }
-        try {
-          await invoke("add_tracks_to_playlist", { playlistId: currentPlaylistId, trackIds: [button.dataset.addTrack] });
-        } catch (e) {
-          toast("Couldn't add the track to the playlist — " + String(e));
-          return;
-        }
-        busEmit("melo:playlist-changed", { playlistId: currentPlaylistId });
+        await addTrackToCurrent(button.dataset.addTrack);
       };
     });
     trackList.querySelectorAll<HTMLElement>("[data-track-id]").forEach(row => {
@@ -4311,17 +4302,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         button.onclick = async event => {
           event.stopPropagation();
           if (!invoke || !button.dataset.addTrack) return;
-          if (currentPlaylistId === QUEUE_ID) {
-            toast("Select a playlist in the Playlist window first — the play queue takes tracks via Play, not Add");
-            return;
-          }
-          try {
-            await invoke("add_tracks_to_playlist", { playlistId: currentPlaylistId, trackIds: [button.dataset.addTrack] });
-          } catch (e) {
-            toast("Couldn't add the track to the playlist — " + String(e));
-            return;
-          }
-          busEmit("melo:playlist-changed", { playlistId: currentPlaylistId });
+          await addTrackToCurrent(button.dataset.addTrack);
         };
       });
       trackList.querySelectorAll<HTMLElement>("[data-track-id]").forEach(row => {
@@ -4492,17 +4473,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         button.onclick = async event => {
           event.stopPropagation();
           if (!invoke || !button.dataset.addTrack) return;
-          if (currentPlaylistId === QUEUE_ID) {
-            toast("Select a playlist in the Playlist window first — the play queue takes tracks via Play, not Add");
-            return;
-          }
-          try {
-            await invoke("add_tracks_to_playlist", { playlistId: currentPlaylistId, trackIds: [button.dataset.addTrack] });
-          } catch (e) {
-            toast("Couldn't add the track to the playlist — " + String(e));
-            return;
-          }
-          busEmit("melo:playlist-changed", { playlistId: currentPlaylistId });
+          await addTrackToCurrent(button.dataset.addTrack);
         };
       });
       trackList.querySelectorAll<HTMLElement>("[data-track-id]").forEach(row => {
@@ -5325,6 +5296,29 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       toast("Couldn't update the play queue — " + String(e));
     }
   }
+
+  // The Library's "+" buttons. Target = whatever the Playlist window shows:
+  // a playlist → added to it; the play queue → appended to the END of the
+  // queue (duplicates allowed, like any queue).
+  async function addTrackToCurrent(trackId: string | undefined) {
+    if (!invoke || !trackId) return;
+    if (currentPlaylistId === QUEUE_ID) { await queueLibraryTracks([trackId], "end"); return; }
+    try {
+      await invoke("add_tracks_to_playlist", { playlistId: currentPlaylistId, trackIds: [trackId] });
+    } catch (e) {
+      toast("Couldn't add the track to the playlist — " + String(e));
+      return;
+    }
+    busEmit("melo:playlist-changed", { playlistId: currentPlaylistId });
+  }
+  // The tooltip follows the target, which can change while rows stay rendered.
+  document.addEventListener("mouseover", event => {
+    const b = (event.target as HTMLElement | null)?.closest?.("[data-add-track]") as HTMLElement | null;
+    if (!b) return;
+    const text = currentPlaylistId === QUEUE_ID ? "Add to the end of the queue" : "Add to current playlist";
+    if (b.title !== text) b.title = text;
+    if (b.hasAttribute("aria-label")) b.setAttribute("aria-label", text);
+  });
 
   async function invokeSafe<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
     if (!invoke) return null;

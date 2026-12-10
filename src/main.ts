@@ -26,6 +26,25 @@ type ToastFn = (msg: string) => void;
 // Upgrades a styled <div> switch into a real one for assistive tech:
 // Role/tabindex/aria-checked plus Space/Enter activation. aria-checked is
 // Re-synced by the same code paths that toggle the visual .on class.
+// Visualizer settings rows (Settings → Visualizer): one switch / one slider row.
+function vizSwitchRow(id: string, key: string): string {
+  return `<div class="settings-row">
+            <div><div class="label">${t(`settings.visualizer.${key}.label`)}</div><div class="desc">${t(`settings.visualizer.${key}.desc`)}</div></div>
+            <div class="switch" id="${id}"></div>
+          </div>`;
+}
+function vizSliderRow(key: string, min: number, max: number, step: number): string {
+  return `<div class="settings-row">
+            <div><div class="label">${t(`settings.visualizer.${key}.label`)}</div><div class="desc">${t(`settings.visualizer.${key}.desc`)}</div></div>
+            <div class="stepper-control">
+              <button type="button" class="btn small stepper-btn" id="btnViz_${key}_down" aria-label="Decrease">−</button>
+              <input type="range" class="crossfade-range" id="vizRange_${key}" min="${min}" max="${max}" step="${step}" value="${min}" />
+              <span class="stepper-value" id="vizValue_${key}">${min}</span>
+              <button type="button" class="btn small stepper-btn" id="btnViz_${key}_up" aria-label="Increase">+</button>
+            </div>
+          </div>`;
+}
+
 function makeSwitchAccessible(sw: HTMLElement) {
   if (sw.getAttribute("role") === "switch") return;
   sw.setAttribute("role", "switch");
@@ -650,6 +669,21 @@ app.innerHTML = `
               <button type="button" class="btn small stepper-btn" id="btnVizSmoothUp" aria-label="Increase smoothing">+</button>
             </div>
           </div>
+          <div class="settings-row" style="flex-direction:column; align-items:stretch;">
+            <div class="label">${t("settings.visualizer.effectsHeading")}</div>
+          </div>
+          ${vizSliderRow("sens", 25, 200, 5)}
+          ${vizSliderRow("motion", 20, 150, 5)}
+          ${vizSwitchRow("swVizPalette", "palette")}
+          ${vizSwitchRow("swVizSafe", "safe")}
+          ${vizSwitchRow("swVizAuto", "auto")}
+          ${vizSliderRow("autosecs", 10, 300, 5)}
+          ${vizSwitchRow("swVizVignette", "vignette")}
+          ${vizSwitchRow("swVizGrain", "grain")}
+          ${vizSwitchRow("swVizCycle", "cycle")}
+          ${vizSwitchRow("swVizSymmetry", "symmetry")}
+          ${vizSwitchRow("swVizChroma", "chroma")}
+          ${vizSliderRow("fxstrength", 0, 100, 5)}
           <div class="settings-row" style="flex-direction:column; align-items:stretch;">
             <div class="label" style="margin-bottom:4px;">${t("settings.visualizer.enabled.label")}</div>
             <div style="font-size:11px; color:var(--text-soft); line-height:1.6; margin-bottom:8px;">${t("settings.visualizer.enabled.desc")}</div>
@@ -2533,6 +2567,57 @@ function setupSettings(toast: ToastFn) {
   if (vizSmoothRange) vizSmoothRange.oninput = () => setVizSmoothing(parseInt(vizSmoothRange.value, 10));
   btnVizSmoothDown?.addEventListener("click", () => setVizSmoothing(parseInt(vizSmoothRange?.value || "50", 10) - 5));
   btnVizSmoothUp?.addEventListener("click", () => setVizSmoothing(parseInt(vizSmoothRange?.value || "50", 10) + 5));
+
+  // Tuning + optional effects (round 136). Switches write "1"/"0"; Safe mode with
+  // no stored choice shows the OS "reduce motion" state it is following.
+  vizToggleSwitch(document.getElementById("swVizPalette"), "palette");
+  vizToggleSwitch(document.getElementById("swVizAuto"), "auto");
+  vizToggleSwitch(document.getElementById("swVizVignette"), "vignette");
+  vizToggleSwitch(document.getElementById("swVizGrain"), "grain");
+  vizToggleSwitch(document.getElementById("swVizCycle"), "cycle");
+  vizToggleSwitch(document.getElementById("swVizSymmetry"), "symmetry");
+  vizToggleSwitch(document.getElementById("swVizChroma"), "chroma");
+  {
+    const sw = document.getElementById("swVizSafe");
+    if (sw) {
+      const stored = localStorage.getItem("melo-viz-safe");
+      let os = false;
+      try { os = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch {}
+      sw.classList.toggle("on", stored === null ? os : stored === "1");
+      makeSwitchAccessible(sw);
+      sw.onclick = () => {
+        const on = !sw.classList.contains("on");
+        sw.classList.toggle("on", on);
+        syncSwitchAria(sw);
+        vizSet("safe", on);
+      };
+    }
+  }
+  function vizBindSlider(key: string, setting: string, suffix: string) {
+    const range = document.getElementById(`vizRange_${key}`) as HTMLInputElement | null;
+    const value = document.getElementById(`vizValue_${key}`);
+    if (!range) return;
+    const show = (v: number) => {
+      range.value = String(v);
+      range.setAttribute("aria-valuetext", v + suffix);
+      range.style.setProperty("--progress", ((v - Number(range.min)) / (Number(range.max) - Number(range.min))) * 100 + "%");
+      if (value) value.textContent = v + suffix;
+    };
+    const set = (v: number) => {
+      show(writeSetting(setting, v) as number);
+      busEmit("melo:viz-pref-changed", {});
+    };
+    range.setAttribute("aria-label", t(`settings.visualizer.${key}.label`));
+    show(readSetting(setting) as number);
+    range.oninput = () => set(parseInt(range.value, 10));
+    const step = Number(range.step) || 1;
+    document.getElementById(`btnViz_${key}_down`)?.addEventListener("click", () => set(parseInt(range.value, 10) - step));
+    document.getElementById(`btnViz_${key}_up`)?.addEventListener("click", () => set(parseInt(range.value, 10) + step));
+  }
+  vizBindSlider("sens", "vizSens", "%");
+  vizBindSlider("motion", "vizMotion", "%");
+  vizBindSlider("autosecs", "vizAutoSecs", " s");
+  vizBindSlider("fxstrength", "vizFxStrength", "%");
 
   // Scrollable enable/disable list of visualizer modes.
   const vizList = document.getElementById("vizEnabledList");
