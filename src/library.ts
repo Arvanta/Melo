@@ -1,6 +1,6 @@
 import type { Track } from "./types";
 import { busEmit, busOn, isTauri } from "./bus";
-import { bindStarPreview, nextStars, starsHtml } from "./rating";
+import { bindStarPreview, commonStars, nextStars, starsHtml } from "./rating";
 import { rateTracks, ratingsOf } from "./rating-ui";
 import { SMART_OPS, SMART_SORTS, MAX_SMART_RULES, defaultSmartRules, describeRules, normalizeSmartRules, type SmartRules, type SmartRule, type SmartOp, type SmartSort } from "./smart-rules";
 
@@ -548,8 +548,9 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
   const contextRate = libraryContextMenu.querySelector<HTMLElement>("#ctxRate")!;
   const contextRateStars = libraryContextMenu.querySelector<HTMLElement>("#ctxRateStars")!;
   // Stars row of the context menu. `resolveIds` yields the tracks the menu acts
-  // on; with exactly one track its current rating is shown, with several the
-  // click sets them all (an unknown current value never "toggles off").
+  // on; with one track its current rating is shown; with several, the rating they
+  // all share (stars filled) or, when they differ, empty stars whose click sets them
+  // all (an unknown current value never "toggles off").
   let contextRateIds: (() => Promise<string[]>) | null = null;
   let contextRateValue = -1;
   function showContextRate(resolveIds: (() => Promise<string[]>) | null) {
@@ -559,11 +560,13 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
     contextRateStars.innerHTML = starsHtml(0);
     if (!resolveIds) return;
     void resolveIds().then(async ids => {
-      if (contextRateIds !== resolveIds || ids.length !== 1) return;
-      const r = (await ratingsOf(ids)).get(ids[0]);
+      if (contextRateIds !== resolveIds || !ids.length) return;
+      const ratings = await ratingsOf(ids);
       if (contextRateIds !== resolveIds) return;
-      contextRateValue = r?.rating ?? 0;
-      contextRateStars.innerHTML = starsHtml(contextRateValue);
+      // One track: its own rating (unknown = unrated). Several: the rating they all
+      // share, or -1 when they differ (stars stay empty and a click sets them all).
+      contextRateValue = ids.length === 1 ? (ratings.get(ids[0])?.rating ?? 0) : commonStars(ids, ratings);
+      contextRateStars.innerHTML = starsHtml(Math.max(contextRateValue, 0));
     }).catch(() => {});
   }
   bindStarPreview(contextRateStars, () => contextRateValue);

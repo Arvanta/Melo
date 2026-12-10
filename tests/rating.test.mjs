@@ -82,3 +82,15 @@ test("rating writes tell the player (stale WebView2 copy of a rewritten file)", 
   assert.match(ui, /busEmit\("melo:tags-will-write", \{ paths: willWrite \}\)/);
   assert.match(read("src-tauri/src/library_db.rs"), /pub paths: Vec<String>/);
 });
+
+test("commonStars: the rating a group shares, else -1", async () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src/rating.ts"), "utf8");
+  const { transformSync } = await import("esbuild");
+  const R = await import("data:text/javascript;base64," + Buffer.from(transformSync(src, { loader: "ts", format: "esm" }).code).toString("base64"));
+  const map = (o) => new Map(Object.entries(o).map(([id, rating]) => [id, { rating }]));
+  assert.equal(R.commonStars(["a", "b", "c"], map({ a: 3, b: 3, c: 3 })), 3, "all 3 -> 3");
+  assert.equal(R.commonStars(["a", "b"], map({ a: 0, b: 0 })), 0, "all unrated -> 0");
+  assert.equal(R.commonStars(["a", "b"], map({ a: 2, b: 4 })), -1, "mixed");
+  assert.equal(R.commonStars(["a", "b"], map({ a: 3 })), -1, "an unknown track makes it unknown");
+  assert.equal(R.commonStars([], map({})), -1);
+});

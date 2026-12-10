@@ -9,6 +9,23 @@ export function nextStars(current: number, clicked: number): number {
   return c === current ? 0 : c;
 }
 
+/**
+ * The stars a group of tracks share: that number when every id is known and all have
+ * the same rating (0 = all unrated), otherwise -1 (mixed or unknown — shown like
+ * unrated, and a click never "toggles off").
+ */
+export function commonStars(ids: string[], ratings: Map<string, { rating: number }>): number {
+  if (!ids.length) return -1;
+  let value = -1;
+  for (const id of ids) {
+    const r = ratings.get(id);
+    if (!r) return -1;
+    if (value === -1) value = r.rating;
+    else if (r.rating !== value) return -1;
+  }
+  return value;
+}
+
 export function clampStars(n: unknown): number {
   const v = Math.round(Number(n));
   return Number.isFinite(v) ? Math.max(0, Math.min(MAX_STARS, v)) : 0;
