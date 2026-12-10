@@ -2224,6 +2224,7 @@ dependencies = [
  "tauri-plugin-persisted-scope",
  "tauri-plugin-single-instance",
  "walkdir",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

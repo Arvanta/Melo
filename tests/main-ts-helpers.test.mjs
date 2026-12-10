@@ -910,7 +910,7 @@ test("the Playlist panel layout is width-invariant (no 420px jump)", () => {
 
 test("Library window min height is 550 and saved geometry respects it", () => {
   const src = readSrc("src/main.ts");
-  assert.match(src, /library: \[400, 550\]/, "the Library panel mins must be 400x550");
+  assert.match(src, /library: \[590, 550\]/, "the Library panel mins must be 590x550");
   const geo = readSrc("src/window-geometry.ts");
   assert.match(geo, /Math\.max\(mins\[0\], saved\.w \/ sf\)/, "saved width must clamp to the current minimum");
   assert.match(geo, /Math\.max\(mins\[1\], saved\.h \/ sf\)/, "saved height must clamp to the current minimum");
@@ -1044,7 +1044,7 @@ test("a deleted skin falls back to the DEFAULT window geometry", () => {
 
 test("panel minimum widths: Library 400, Settings 465", () => {
   const src = readSrc("src/main.ts");
-  assert.match(src, /library: \[400, 550\]/, "Library min width must be 400");
+  assert.match(src, /library: \[590, 550\]/, "Library min width must be 590");
   assert.match(src, /settings: \[650, 400\]/, "Settings min width must be 650 (round 15 correction)");
 });
 

@@ -681,10 +681,10 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
         album: t.album,
         artwork: t.cover ? [{ src: t.cover, sizes: "512x512", type: "image/jpeg" }] : [],
       });
-      navigator.mediaSession.setActionHandler("play", () => play());
-      navigator.mediaSession.setActionHandler("pause", () => pause());
-      navigator.mediaSession.setActionHandler("previoustrack", () => prev());
-      navigator.mediaSession.setActionHandler("nexttrack", () => next());
+      navigator.mediaSession.setActionHandler("play", () => { releaseControlFocus(); play(); });
+      navigator.mediaSession.setActionHandler("pause", () => { releaseControlFocus(); pause(); });
+      navigator.mediaSession.setActionHandler("previoustrack", () => { releaseControlFocus(); prev(); });
+      navigator.mediaSession.setActionHandler("nexttrack", () => { releaseControlFocus(); next(); });
       navigator.mediaSession.setActionHandler("seekto", (details) => {
         if (details.seekTime) audio.currentTime = details.seekTime;
       });
@@ -1307,6 +1307,15 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
 
   attachDeckListeners(primaryAudio);
 
+  // A control that was clicked keeps keyboard focus, so a later shortcut or media
+  // key (Next, Play/Pause on the keyboard) would leave that last-clicked button
+  // highlighted — and Space/Enter would press it again. Shortcuts and media keys
+  // act on the player, not on a control: let go of a focused button first.
+  const releaseControlFocus = () => {
+    const a = document.activeElement as HTMLElement | null;
+    if (a && a !== document.body && a.matches("button, [role='button'], [role='switch'], .switch, summary, a")) a.blur();
+  };
+
   window.addEventListener("keydown", (e) => {
     // Space handling is type-aware: text inputs must type the space, but
     // range/checkbox/radio inputs fall through to native handling (Space
@@ -1330,6 +1339,7 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
     }
     if (e.code === "Space") {
       e.preventDefault();
+      releaseControlFocus();
       togglePlay();
     }
     if (e.code === "ArrowRight") {
@@ -1364,6 +1374,7 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
   });
 
   busOn("melo:tray-action", (action: any) => {
+    releaseControlFocus();
     if (action === "play_pause") togglePlay();
     else if (action === "next") next();
     else if (action === "prev") prev();

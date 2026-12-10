@@ -19,6 +19,7 @@ import type { Track } from "./types";
 // Window-geometry.ts.
 import { debounceForFlush, persistGeometry, resolveAndClampGeometry } from "./window-geometry";
 import { enableEdgeSnap } from "./window-snap";
+import { readSkinLikes, toggleSkinLike, splitByLiked } from "./skin-likes";
 
 type ToastFn = (msg: string) => void;
 
@@ -529,6 +530,9 @@ app.innerHTML = `
               <select class="settings-select" id="skinSelect" style="flex:1; height:34px; font-size:12px; padding:4px 10px;">
                 <option value="default">Default Melo (Standard)</option>
               </select>
+              <button class="btn small" id="btnLikeSkin" aria-pressed="false" title="${t("settings.skin.like")}" style="height:34px; width:34px; padding:0; display:grid; place-items:center; flex-shrink:0;">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>
+              </button>
               <button class="btn small" id="btnRefreshSkins" title="Refresh skins from disk" style="height:34px; width:34px; padding:0; display:grid; place-items:center; flex-shrink:0;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
               </button>
@@ -879,7 +883,7 @@ if (urlPanel) {
     import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
       const pw = getCurrentWindow();
       persistGeometry(pw, "melo-geo-panel-" + urlPanel);
-      void enableEdgeSnap(pw).catch(() => {});
+      void enableEdgeSnap().catch(() => {});
       pw.onCloseRequested(() => { busEmit("melo:panel-closed", urlPanel); });
       window.addEventListener("beforeunload", () => { busEmit("melo:panel-closed", urlPanel); });
     }).catch((err) => { console.warn("[melo] panel: native window wiring unavailable", err); });
@@ -1197,7 +1201,7 @@ if (isTauri && !urlPanel) {
     // Only the localStorage write is debounced.
     const debouncedSaveGeo = debounceForFlush(saveGeo, 300);
     mainWin.onMoved(debouncedSaveGeo);
-    void enableEdgeSnap(mainWin).catch(() => {});
+    void enableEdgeSnap().catch(() => {});
     mainWin.onResized(async () => {
       try {
         const target = getTargetSize();
@@ -1727,8 +1731,8 @@ async function openPanelWindow(panel: string, opts: { noToggle?: boolean } = {})
       return;
     }
     const sizes: Record<string, [number, number]> = { library: [1000, 800], playlist: [440, 560], equalizer: [700, 440], lyrics: [380, 520], settings: [630, 660], tagedit: [560, 680] };
-    // Per-panel minimums: Library 400×550; Settings min width 650.
-const mins: Record<string, [number, number]> = { library: [400, 550], playlist: [360, 360], equalizer: [620, 400], lyrics: [320, 360], settings: [650, 400], tagedit: [480, 520] };
+    // Per-panel minimums: Library 590×550; Settings min width 650.
+const mins: Record<string, [number, number]> = { library: [590, 550], playlist: [360, 360], equalizer: [620, 400], lyrics: [320, 360], settings: [650, 400], tagedit: [480, 520] };
     const titles: Record<string, string> = { library: "Library", playlist: "Playlist", equalizer: "Equalizer", lyrics: "Lyric", settings: "Settings", tagedit: "Edit tags" };
     const sz = sizes[panel] || [420, 520];
     const mn = mins[panel] || [360, 360];
@@ -2244,6 +2248,17 @@ document.addEventListener("click", (e) => {
   });
 })();
 
+// A button clicked with the mouse keeps keyboard focus until something else takes
+// it, which left the LAST-clicked control highlighted (and re-pressable with
+// Space/Enter) when the user then drove Melo with shortcuts or media keys.
+// Pointer clicks hand focus back; a click from the keyboard (detail 0) keeps it,
+// so keyboard navigation still works. Sliders, inputs and selects are untouched.
+document.addEventListener("click", (e: MouseEvent) => {
+  if (e.detail === 0) return;
+  const el = (e.target as HTMLElement | null)?.closest?.("button, [role='button'], [role='switch'], .switch") as HTMLElement | null;
+  if (el) window.setTimeout(() => { if (document.activeElement === el) el.blur(); }, 0);
+}, true);
+
 window.addEventListener("keydown", (e: KeyboardEvent) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
     if (e.shiftKey) { e.preventDefault(); addFolderViaDialog(); }
@@ -2645,18 +2660,53 @@ function setupSettings(toast: ToastFn) {
     const currentVal = await resolveSkinId(localStorage.getItem("melo-active-skin-id") || "default");
     const installed = await listInstalledSkins();
     skinSelect.innerHTML = `<option value="default">Default Melo (Standard)</option>`;
-    installed.forEach(item => {
+    const addSkin = (parent: HTMLElement, item: { name: string; filename: string }, liked: boolean) => {
       const opt = document.createElement("option");
       opt.value = item.filename;
-      opt.textContent = `${item.name} (${item.filename})`;
-      skinSelect.appendChild(opt);
-    });
+      opt.textContent = `${liked ? "♥ " : ""}${item.name} (${item.filename})`;
+      parent.appendChild(opt);
+    };
+    // Liked skins come first, under their own heading (only when there are any).
+    const { liked, rest } = splitByLiked(installed, readSkinLikes());
+    if (liked.length) {
+      const g1 = document.createElement("optgroup"); g1.label = t("settings.skin.likedGroup");
+      liked.forEach(i => addSkin(g1, i, true)); skinSelect.appendChild(g1);
+      if (rest.length) {
+        const g2 = document.createElement("optgroup"); g2.label = t("settings.skin.otherGroup");
+        rest.forEach(i => addSkin(g2, i, false)); skinSelect.appendChild(g2);
+      }
+    } else {
+      rest.forEach(i => addSkin(skinSelect, i, false));
+    }
     skinSelect.value = currentVal;
     // The saved skin may have been deleted from the folder meanwhile — the
     // Dropdown must never show a selection that doesn't exist on disk.
     if (skinSelect.value !== currentVal) skinSelect.value = "default";
+    syncLikeButton();
     await refreshSkinFeatures(skinSelect.value || "default");
   }
+
+  // Heart next to the picker: likes the skin currently selected.
+  const btnLikeSkin = document.getElementById("btnLikeSkin") as HTMLButtonElement | null;
+  function syncLikeButton() {
+    if (!btnLikeSkin || !skinSelect) return;
+    const id = skinSelect.value;
+    const isDefault = !id || id === "default";
+    const on = !isDefault && readSkinLikes().includes(id);
+    btnLikeSkin.disabled = isDefault;
+    btnLikeSkin.classList.toggle("active", on);
+    btnLikeSkin.setAttribute("aria-pressed", on ? "true" : "false");
+    btnLikeSkin.title = isDefault ? t("settings.skin.likeDefault") : on ? t("settings.skin.unlike") : t("settings.skin.like");
+    const svg = btnLikeSkin.querySelector("svg");
+    if (svg) svg.setAttribute("fill", on ? "currentColor" : "none");
+  }
+  btnLikeSkin?.addEventListener("click", async () => {
+    if (!skinSelect || !skinSelect.value || skinSelect.value === "default") return;
+    const id = skinSelect.value;
+    const nowLiked = toggleSkinLike(id).includes(id);
+    await populateSkinsDropdown(); // re-sorts the list; the selection is kept
+    toast(nowLiked ? t("settings.skin.liked") : t("settings.skin.unliked"));
+  });
 
   // ---- Skin feature row (round 85) ----
   // Three read-only chips under the skin select, plus the state of the
@@ -2713,6 +2763,7 @@ function setupSettings(toast: ToastFn) {
   if (skinSelect) {
     skinSelect.onchange = () => {
       const selected = skinSelect.value;
+      syncLikeButton();
       applySkinChoice(selected, theme, toast);
     };
   }

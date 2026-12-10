@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod edge_snap;
 mod instance_guard;
 mod library_db;
 mod tag_edit;
@@ -525,6 +526,24 @@ struct WaveformChunk {
 /// the waveform in from the left; a cache hit sends no chunks. An Err (unsupported codec,
 /// unreadable file, or superseded by a newer request) just means the UI keeps/returns to
 /// the plain seek bar.
+/// Edge snapping (v1.5.0): hooks THIS window's WM_MOVING so a dragged window is pulled
+/// onto the screen edges without flicker. Windows only; elsewhere it does nothing.
+#[tauri::command]
+fn install_edge_snap(window: tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        edge_snap::win::install(hwnd.0 as isize);
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// The "Snap windows to screen edges" setting, shared by every window.
+#[tauri::command]
+fn set_edge_snap(enabled: bool) {
+    edge_snap::set_enabled(enabled);
+}
+
 #[tauri::command]
 async fn get_waveform_peaks(
     app: tauri::AppHandle,
@@ -1080,6 +1099,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            install_edge_snap,
+            set_edge_snap,
             library_db::start_managed_library_scan,
             library_db::cancel_library_scan,
             library_db::list_library_roots,

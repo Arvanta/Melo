@@ -3148,3 +3148,33 @@ select.te-input { padding-right: 4px; }
    gutter the first measurement (no scrollbar yet) is ~13px too wide and the cards visibly
    re-flow a frame later when the scrollbar appears. Reserve the gutter so the width never changes. */
 .panel-library #trackList { scrollbar-gutter: stable; }
+
+/* Liked-skin heart in Settings → Appearance & Skin */
+#btnLikeSkin { color: var(--text-dim, inherit); }
+#btnLikeSkin:disabled { opacity: .4; cursor: default; }
+#btnLikeSkin.active { color: #ef4b64; }
+#btnLikeSkin.active svg { filter: drop-shadow(0 0 4px rgba(239, 75, 100, .45)); }
+
+/* ───────── Playing vs. selected rows (Library + Playlist) ─────────
+   They used to be two near-identical accent tints with the same left bar.
+   Now they differ in SHAPE, not just shade:
+     playing  = a thick accent bar on the left + tinted row + accent bold title
+     selected = a neutral tint inside a thin accent outline (no bar)
+     both     = bar + outline + the stronger tint                                 */
+.track-row.active, .track-row.now-playing, .lib-sheet-row.now-playing {
+  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  box-shadow: inset 4px 0 0 var(--accent) !important;
+}
+.track-row.active .t-title, .track-row.now-playing .t-title, .lib-sheet-row.now-playing .ls-title {
+  color: var(--accent); font-weight: 700;
+}
+.track-row.active .num, .track-row.now-playing .num, .lib-sheet-row.now-playing .ls-num { color: var(--accent); font-weight: 800; }
+.track-row.row-selected, .lib-sheet-row.row-selected {
+  background: color-mix(in srgb, var(--text) 9%, transparent) !important;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 65%, transparent) !important;
+  outline: none;
+}
+.track-row.row-selected.active, .track-row.row-selected.now-playing, .lib-sheet-row.row-selected.now-playing {
+  background: color-mix(in srgb, var(--accent) 24%, transparent) !important;
+  box-shadow: inset 4px 0 0 var(--accent), inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 65%, transparent) !important;
+}

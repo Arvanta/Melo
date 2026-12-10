@@ -33,6 +33,10 @@ encoding_rs = "0.8"
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "ogg", "vorbis", "wav", "aac", "isomp4", "alac", "pcm", "mkv", "aiff"] }
 image = { version = "0.24.9", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 
+# Edge snapping hooks the window procedure (WM_MOVING); see src/edge_snap.rs.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
 [features]
 default = [ "custom-protocol" ]
 custom-protocol = [ "tauri/custom-protocol" ]
