@@ -1313,7 +1313,7 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
   // act on the player, not on a control: let go of a focused button first.
   const releaseControlFocus = () => {
     const a = document.activeElement as HTMLElement | null;
-    if (a && a !== document.body && a.matches("button, [role='button'], [role='switch'], .switch, summary, a")) a.blur();
+    if (a && a !== document.body && a.matches("button, [role='button'], [role='switch'], .switch, summary, a, input[type='range']")) a.blur();
   };
 
   window.addEventListener("keydown", (e) => {
@@ -1337,9 +1337,11 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
       // the volume. The global shortcuts below own the arrows; stop the native step.
       if (t === "range" && e.code.startsWith("Arrow")) e.preventDefault();
     }
+    // A shortcut drives the player, not the control that was clicked last (button,
+    // progress bar, volume): let that control go. Tab and other keys are left alone.
+    if (e.code === "Space" || e.code.startsWith("Arrow") || e.key === "m" || e.key === "M" || e.key === "s" || e.key === "S" || e.key === "r" || e.key === "R") releaseControlFocus();
     if (e.code === "Space") {
       e.preventDefault();
-      releaseControlFocus();
       togglePlay();
     }
     if (e.code === "ArrowRight") {

@@ -172,6 +172,14 @@ pub fn snap_rect(win: Rect, areas: &[Rect], state: SnapState, scale: f64) -> (i3
     (x, y, SnapState { x: hx, y: hy })
 }
 
+/// Where the drag says the window is: its position when the drag began plus how far the
+/// pointer has travelled since. Windows hands WM_MOVING a rectangle that already includes
+/// our earlier corrections, so a window held on an edge would never see the pointer
+/// move away — the raw position has to come from the pointer itself.
+pub fn raw_position(origin: (i32, i32), cursor_start: (i32, i32), cursor_now: (i32, i32)) -> (i32, i32) {
+    (origin.0 + cursor_now.0 - cursor_start.0, origin.1 + cursor_now.1 - cursor_start.1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +215,21 @@ mod tests {
         assert_eq!(free.0, 30, "past the release distance the window follows the pointer");
         assert_eq!(free.2.x, Held::None);
         assert_eq!(snap_rect(win(18, 400), &[AREA], FREE, 1.0).0, 18, "18px is outside the 10px grab distance");
+    }
+
+    #[test]
+    fn a_held_window_is_released_by_pointer_travel_not_by_its_own_position() {
+        // Grab at (100,500) with the window at x=5, then drag the pointer left-to-right.
+        let mut st = SnapState::default();
+        let mut shown_x = 0;
+        for dx in [0, 4, 9, 14, 20, 26, 40] {
+            let raw = raw_position((5, 400), (100, 500), (100 + dx, 500));
+            let r = snap_rect(win(raw.0, raw.1), &[AREA], st, 1.0);
+            st = r.2;
+            shown_x = r.0;
+        }
+        assert_eq!(shown_x, 45, "40px of travel leaves the edge (window raw x = 45)");
+        assert_eq!(st.x, Held::None);
     }
 
     #[test]
@@ -246,20 +269,44 @@ mod tests {
 // ---------------------------------------------------------------------------
 #[cfg(windows)]
 pub mod win {
-    use super::{enabled, snap_rect, Rect, SnapState};
+    use super::{enabled, raw_position, snap_rect, Rect, SnapState};
     use std::collections::HashSet;
     use std::sync::Mutex;
-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, TRUE, WPARAM};
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
 
     const WM_MOVING: u32 = 0x0216;
     const WM_ENTERSIZEMOVE: u32 = 0x0231;
+    const WM_EXITSIZEMOVE: u32 = 0x0232;
     const WM_NCDESTROY: u32 = 0x0082;
     const VK_MENU: i32 = 0x12; // Alt
     const SUBCLASS_ID: usize = 0x4D45_4C4F; // "MELO"
+
+    /// Per-window drag bookkeeping.
+    #[derive(Default)]
+    struct Drag {
+        snap: SnapState,
+        /// (window top-left, pointer) when the drag began.
+        origin: Option<((i32, i32), (i32, i32))>,
+    }
+
+    fn cursor() -> (i32, i32) {
+        let mut p = POINT { x: 0, y: 0 };
+        unsafe { GetCursorPos(&mut p) };
+        (p.x, p.y)
+    }
+
+    fn begin(hwnd: HWND, drag: &mut Drag) {
+        let mut r: RECT = unsafe { std::mem::zeroed() };
+        if unsafe { GetWindowRect(hwnd, &mut r) } != 0 {
+            drag.origin = Some(((r.left, r.top), cursor()));
+        }
+        drag.snap = SnapState::default();
+    }
 
     static INSTALLED: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
 
@@ -284,24 +331,37 @@ pub mod win {
     }
 
     unsafe extern "system" fn subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, data: usize) -> LRESULT {
-        let state = &mut *(data as *mut SnapState);
+        let drag = &mut *(data as *mut Drag);
         match msg {
             // A new drag starts with nothing held.
-            WM_ENTERSIZEMOVE => *state = SnapState::default(),
+            WM_ENTERSIZEMOVE => begin(hwnd, drag),
+            WM_EXITSIZEMOVE => drag.origin = None,
             WM_MOVING => {
-                // Alt held = move freely.
-                let alt = (GetAsyncKeyState(VK_MENU) as u16 & 0x8000) != 0;
-                if enabled() && !alt && lparam != 0 {
+                if lparam != 0 {
                     let r = &mut *(lparam as *mut RECT);
-                    let win = Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top };
-                    let dpi = GetDpiForWindow(hwnd);
-                    let scale = if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 };
-                    let (x, y, next) = snap_rect(win, &work_areas(), *state, scale);
-                    *state = next;
+                    let (w, h) = (r.right - r.left, r.bottom - r.top);
+                    if drag.origin.is_none() {
+                        // No ENTERSIZEMOVE seen: the rectangle is still the unmodified window.
+                        drag.origin = Some(((r.left, r.top), cursor()));
+                    }
+                    let (origin, start) = drag.origin.unwrap_or(((r.left, r.top), cursor()));
+                    // Where the pointer says the window is, whatever we did to it before.
+                    let (rx, ry) = raw_position(origin, start, cursor());
+                    let alt = (GetAsyncKeyState(VK_MENU) as u16 & 0x8000) != 0; // Alt = move freely
+                    let (x, y) = if enabled() && !alt {
+                        let dpi = GetDpiForWindow(hwnd);
+                        let scale = if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 };
+                        let (x, y, next) = snap_rect(Rect { x: rx, y: ry, w, h }, &work_areas(), drag.snap, scale);
+                        drag.snap = next;
+                        (x, y)
+                    } else {
+                        drag.snap = SnapState::default();
+                        (rx, ry)
+                    };
                     r.left = x;
                     r.top = y;
-                    r.right = x + win.w;
-                    r.bottom = y + win.h;
+                    r.right = x + w;
+                    r.bottom = y + h;
                 }
             }
             WM_NCDESTROY => {
@@ -309,7 +369,7 @@ pub mod win {
                 if let Some(set) = INSTALLED.lock().unwrap().as_mut() {
                     set.remove(&(hwnd as usize));
                 }
-                drop(Box::from_raw(data as *mut SnapState));
+                drop(Box::from_raw(data as *mut Drag));
             }
             _ => {}
         }
@@ -324,11 +384,11 @@ pub mod win {
         if !set.insert(key) {
             return;
         }
-        let data = Box::into_raw(Box::new(SnapState::default())) as usize;
+        let data = Box::into_raw(Box::new(Drag::default())) as usize;
         let ok = unsafe { SetWindowSubclass(hwnd as HWND, Some(subclass_proc), SUBCLASS_ID, data) };
         if ok == 0 {
             set.remove(&key);
-            unsafe { drop(Box::from_raw(data as *mut SnapState)) };
+            unsafe { drop(Box::from_raw(data as *mut Drag)) };
         }
     }
 }

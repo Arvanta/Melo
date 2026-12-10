@@ -2258,6 +2258,15 @@ document.addEventListener("click", (e: MouseEvent) => {
   const el = (e.target as HTMLElement | null)?.closest?.("button, [role='button'], [role='switch'], .switch") as HTMLElement | null;
   if (el) window.setTimeout(() => { if (document.activeElement === el) el.blur(); }, 0);
 }, true);
+// Same for the progress and volume sliders: once the pointer lets go of one, it
+// stops holding keyboard focus (a focused slider is what showed a focus ring after
+// shortcuts / media keys). Keyboard-focused sliders (Tab) are not affected.
+document.addEventListener("pointerup", () => {
+  window.setTimeout(() => {
+    const a = document.activeElement as HTMLInputElement | null;
+    if (a && a.tagName === "INPUT" && a.type === "range") a.blur();
+  }, 0);
+}, true);
 
 window.addEventListener("keydown", (e: KeyboardEvent) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
