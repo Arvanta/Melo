@@ -12,7 +12,7 @@ const card = { contains: t => t._in };
 
 test("free spots drag; controls, seek, panels and opt-outs do not", () => {
   assert.equal(mod.canStartDrag(el([]), card), true);
-  for (const m of ["button", "input", "#seekBar", ".embedded-lyrics", "[data-no-drag]", "[data-tauri-drag-region]"]) {
+  for (const m of ["button", "input", "#seekBar", ".embedded-lyrics", "[data-no-drag]", "[data-tauri-drag-region]", "#coverImg", "[data-melo='cover']"]) {
     assert.equal(mod.canStartDrag(el([m]), card), false, m);
   }
   assert.equal(mod.canStartDrag(el([], false), card), false, "outside the player card");

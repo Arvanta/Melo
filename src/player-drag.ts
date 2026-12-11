@@ -10,7 +10,7 @@
 //
 // Not started from: buttons, links, form controls, sliders, the seek bar and
 // waveform, the embedded playlist / lyrics panel (they scroll or select text),
-// and anything a skin marks with `data-no-drag`. Elements that already carry
+// the cover art (it can be dragged out as an image), and anything a skin marks with `data-no-drag`. Elements that already carry
 // `data-tauri-drag-region` are left to Tauri's own handler.
 
 export const NO_DRAG_SELECTOR = [
@@ -20,6 +20,8 @@ export const NO_DRAG_SELECTOR = [
   "#seekBar", "[data-melo='seek']", "[data-melo='waveform']", ".seek-wrap",
   ".embedded-playlist", ".embedded-lyrics", "[data-melo='embedded-playlist']", "[data-melo='embedded-lyrics']",
   ".player-stage-panel", ".brand-menu",
+  // The cover stays draggable as an image (drag it to the desktop to save a copy).
+  "#coverImg", "#coverWrap", "[data-melo='cover']", "[data-melo='cover-fallback']", "#coverFallback",
 ].join(",");
 
 /** Movement (px) before a press turns into a window drag. */
