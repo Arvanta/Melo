@@ -194,14 +194,13 @@ width/height; drop it again on mouseup. */
   justify-content: space-between;
   padding: 0 4px 0 0;
   margin-bottom: 6px;
-  -webkit-app-region: drag;
   user-select: none;
 }
 .player-titlebar .app-name-static {
   display: flex; align-items: center; gap: 8px;
   font-size: 13px; font-weight: 600; letter-spacing: 0.01em;
   color: var(--text); padding: 6px 8px;
-  -webkit-app-region: drag; user-select: none;
+  user-select: none;
 }
 .player-titlebar .win-controls { display: flex; gap: 4px; -webkit-app-region: no-drag; }
 .win-btn { width: 32px; height: 28px; border-radius: 6px; border: none; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; transition: background 0.15s; }

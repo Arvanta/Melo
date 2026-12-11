@@ -20,6 +20,7 @@ import type { Track } from "./types";
 import { debounceForFlush, persistGeometry, resolveAndClampGeometry } from "./window-geometry";
 import { enableEdgeSnap } from "./window-snap";
 import { syncTagPrefs } from "./tag-prefs";
+import { enablePlayerDrag } from "./player-drag";
 import { readSkinLikes, toggleSkinLike, splitByLiked } from "./skin-likes";
 
 type ToastFn = (msg: string) => void;
@@ -1242,6 +1243,7 @@ if (isTauri && !urlPanel) {
     mainWin.onMoved(debouncedSaveGeo);
     void enableEdgeSnap().catch(() => {});
     void syncTagPrefs().catch(() => {});
+    { const card = document.getElementById("playerCard"); if (card) enablePlayerDrag(card); }
     mainWin.onResized(async () => {
       try {
         const target = getTargetSize();
