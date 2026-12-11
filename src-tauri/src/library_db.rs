@@ -726,7 +726,7 @@ fn is_mka(path: &Path) -> bool {
 
 /// Size in bytes of the ID3v2 tag starting at `pos` (header + body + footer),
 /// or None when no ID3v2 header sits there.
-fn id3v2_total_len(f: &mut std::fs::File, pos: u64) -> Option<u64> {
+pub(crate) fn id3v2_total_len(f: &mut std::fs::File, pos: u64) -> Option<u64> {
     use std::io::{Read, Seek, SeekFrom};
     let mut h = [0u8; 10];
     f.seek(SeekFrom::Start(pos)).ok()?;
@@ -743,7 +743,7 @@ fn id3v2_total_len(f: &mut std::fs::File, pos: u64) -> Option<u64> {
 /// so a file starts with two (or more) ID3v2 tags back to back. Lofty merges
 /// them and the stale tag (often a download site's advert in the artist /
 /// title) wins. Returns the byte range of the extra tags that follow the first.
-fn extra_id3v2_span(path: &Path) -> Option<(u64, u64)> {
+pub(crate) fn extra_id3v2_span(path: &Path) -> Option<(u64, u64)> {
     let mut f = std::fs::File::open(path).ok()?;
     let first_end = id3v2_total_len(&mut f, 0)?;
     let mut pos = first_end;

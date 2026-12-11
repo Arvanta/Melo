@@ -641,6 +641,29 @@ app.innerHTML = `
         <!-- VISUALIZER TAB -->
         <div class="settings-section" data-panel="visualizer">
           <div class="settings-row">
+            <div><div class="label">${t("settings.visualizer.smoothing.label")}</div><div class="desc">${t("settings.visualizer.smoothing.desc")}</div></div>
+            <div class="stepper-control">
+              <button type="button" class="btn small stepper-btn" id="btnVizSmoothDown" aria-label="Decrease liveliness">−</button>
+              <input type="range" class="crossfade-range" id="vizSmoothingRange" min="0" max="100" step="5" value="50" />
+              <span class="stepper-value" id="vizSmoothingValue">50</span>
+              <button type="button" class="btn small stepper-btn" id="btnVizSmoothUp" aria-label="Increase liveliness">+</button>
+            </div>
+          </div>
+          <div class="settings-row" style="flex-direction:column; align-items:stretch;">
+            <div class="label">${t("settings.visualizer.effectsHeading")}</div>
+          </div>
+          ${vizSliderRow("sens", 25, 200, 5)}
+          ${vizSwitchRow("swVizPalette", "palette")}
+          ${vizSwitchRow("swVizSafe", "safe")}
+          ${vizSwitchRow("swVizAuto", "auto")}
+          ${vizSliderRow("autosecs", 10, 300, 5)}
+          ${vizSwitchRow("swVizVignette", "vignette")}
+          ${vizSwitchRow("swVizGrain", "grain")}
+          ${vizSwitchRow("swVizCycle", "cycle")}
+          ${vizSwitchRow("swVizSymmetry", "symmetry")}
+          ${vizSwitchRow("swVizChroma", "chroma")}
+          ${vizSliderRow("fxstrength", 0, 100, 5)}
+          <div class="settings-row">
             <div><div class="label">${t("settings.visualizer.peak.label")}</div><div class="desc">${t("settings.visualizer.peak.desc")}</div></div>
             <div class="switch" id="swVizPeak"></div>
           </div>
@@ -660,30 +683,6 @@ app.innerHTML = `
             <div><div class="label">${t("settings.visualizer.pale.label")}</div><div class="desc">${t("settings.visualizer.pale.desc")}</div></div>
             <div class="switch" id="swVizPale"></div>
           </div>
-          <div class="settings-row">
-            <div><div class="label">${t("settings.visualizer.smoothing.label")}</div><div class="desc">${t("settings.visualizer.smoothing.desc")}</div></div>
-            <div class="stepper-control">
-              <button type="button" class="btn small stepper-btn" id="btnVizSmoothDown" aria-label="Decrease smoothing">−</button>
-              <input type="range" class="crossfade-range" id="vizSmoothingRange" min="0" max="100" step="5" value="50" />
-              <span class="stepper-value" id="vizSmoothingValue">50</span>
-              <button type="button" class="btn small stepper-btn" id="btnVizSmoothUp" aria-label="Increase smoothing">+</button>
-            </div>
-          </div>
-          <div class="settings-row" style="flex-direction:column; align-items:stretch;">
-            <div class="label">${t("settings.visualizer.effectsHeading")}</div>
-          </div>
-          ${vizSliderRow("sens", 25, 200, 5)}
-          ${vizSliderRow("motion", 20, 150, 5)}
-          ${vizSwitchRow("swVizPalette", "palette")}
-          ${vizSwitchRow("swVizSafe", "safe")}
-          ${vizSwitchRow("swVizAuto", "auto")}
-          ${vizSliderRow("autosecs", 10, 300, 5)}
-          ${vizSwitchRow("swVizVignette", "vignette")}
-          ${vizSwitchRow("swVizGrain", "grain")}
-          ${vizSwitchRow("swVizCycle", "cycle")}
-          ${vizSwitchRow("swVizSymmetry", "symmetry")}
-          ${vizSwitchRow("swVizChroma", "chroma")}
-          ${vizSliderRow("fxstrength", 0, 100, 5)}
           <div class="settings-row" style="flex-direction:column; align-items:stretch;">
             <div class="label" style="margin-bottom:4px;">${t("settings.visualizer.enabled.label")}</div>
             <div style="font-size:11px; color:var(--text-soft); line-height:1.6; margin-bottom:8px;">${t("settings.visualizer.enabled.desc")}</div>
@@ -2615,7 +2614,6 @@ function setupSettings(toast: ToastFn) {
     document.getElementById(`btnViz_${key}_up`)?.addEventListener("click", () => set(parseInt(range.value, 10) + step));
   }
   vizBindSlider("sens", "vizSens", "%");
-  vizBindSlider("motion", "vizMotion", "%");
   vizBindSlider("autosecs", "vizAutoSecs", " s");
   vizBindSlider("fxstrength", "vizFxStrength", "%");
 

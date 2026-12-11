@@ -66,7 +66,6 @@ export const SETTINGS: SettingDef[] = [
   { name: "vizSmoothing", storage: "melo-viz-smoothing", type: "int", def: 50, min: 0, max: 100, step: 5 },
   // Tuning + optional effects. Everything optional is OFF; sliders start neutral.
   { name: "vizSens",     storage: "melo-viz-sens",     type: "int", def: 100, min: 25, max: 200, step: 5 },
-  { name: "vizMotion",   storage: "melo-viz-motion",   type: "int", def: 100, min: 20, max: 150, step: 5 },
   { name: "vizPalette",  storage: "melo-viz-palette",  type: "bool", def: false },
   // Unset = follow the OS "reduce motion" preference (see viz-settings.ts); an explicit choice wins.
   { name: "vizSafe",     storage: "melo-viz-safe",     type: "bool", def: false },

@@ -89,19 +89,21 @@ const store = (o) => ({ getItem: k => (k in o ? o[k] : null) });
 test("tuning: everything optional is off by default, sliders neutral", () => {
   const t = T.readVizTuning(store({}));
   assert.deepEqual(t, T.TUNING_DEFAULTS);
-  assert.equal(t.sens, 100); assert.equal(t.motion, 100);
+  assert.equal(t.sens, 100); assert.equal(t.liveliness, 50);
   for (const k of ["palette", "safe", "auto", "vignette", "grain", "cycle", "symmetry", "chroma"]) assert.equal(t[k], false, k);
 });
 test("tuning: values clamp, junk falls back, OS reduce-motion decides Safe only until chosen", () => {
-  const t = T.readVizTuning(store({ "melo-viz-sens": "9999", "melo-viz-motion": "-5", "melo-viz-autosecs": "x", "melo-viz-fxstrength": "0" }));
-  assert.equal(t.sens, 200); assert.equal(t.motion, 20); assert.equal(t.autoSecs, 30); assert.equal(t.strength, 0, "0 is a real choice");
+  const t = T.readVizTuning(store({ "melo-viz-sens": "9999", "melo-viz-smoothing": "-5", "melo-viz-autosecs": "x", "melo-viz-fxstrength": "0" }));
+  assert.equal(t.sens, 200); assert.equal(t.liveliness, 0); assert.equal(t.autoSecs, 30); assert.equal(t.strength, 0, "0 is a real choice");
   assert.equal(T.readVizTuning(store({}), true).safe, true);
   assert.equal(T.readVizTuning(store({ "melo-viz-safe": "0" }), true).safe, false);
   assert.equal(T.readVizTuning(store({ "melo-viz-safe": "1" }), false).safe, true);
 });
 test("tuning: Safe mode removes flashing effects and caps motion, other effects stay", () => {
-  const t = T.effectiveTuning(T.readVizTuning(store({ "melo-viz-safe": "1", "melo-viz-motion": "150", "melo-viz-chroma": "1", "melo-viz-grain": "1", "melo-viz-cycle": "1", "melo-viz-vignette": "1", "melo-viz-symmetry": "1", "melo-viz-fxstrength": "90" })));
-  assert.equal(t.motion, T.SAFE_MOTION_CAP);
+  const raw = T.readVizTuning(store({ "melo-viz-safe": "1", "melo-viz-smoothing": "100", "melo-viz-chroma": "1", "melo-viz-grain": "1", "melo-viz-cycle": "1", "melo-viz-vignette": "1", "melo-viz-symmetry": "1", "melo-viz-fxstrength": "90" }));
+  const t = T.effectiveTuning(raw);
+  assert.equal(T.motionScale(raw), T.SAFE_MOTION_CAP, "even at max Liveliness");
+  assert.equal(T.barFollowScale(raw), 0.5);
   assert.equal(t.chroma || t.grain || t.cycle, false);
   assert.equal(t.vignette && t.symmetry, true);
   assert.equal(t.strength, 50);
@@ -113,4 +115,14 @@ test("auto mode walks the enabled list and wraps", () => {
   assert.equal(T.nextAutoMode(["A", "B", "C"], "C"), "A");
   assert.equal(T.nextAutoMode(["A", "B"], "Z"), "A");
   assert.equal(T.nextAutoMode([], "Z"), "Z");
+});
+
+test("Liveliness: 0 → 0.3×, default 50 → exactly 1×, 100 → 1.5×, rising all the way", () => {
+  const m = (l, safe = false) => T.motionScale({ liveliness: l, safe });
+  assert.equal(m(0), 0.3); assert.equal(m(50), 1); assert.equal(m(100), 1.5);
+  for (let l = 0; l < 100; l += 5) assert.ok(m(l + 5) > m(l), `monotonic at ${l}`);
+  assert.equal(m(-40), 0.3); assert.equal(m(500), 1.5);
+  assert.equal(m(5, true), m(5), "below the cap Safe mode changes nothing");
+  assert.equal(m(100, true), T.SAFE_MOTION_CAP);
+  assert.equal(T.barFollowScale({ safe: false }), 1);
 });

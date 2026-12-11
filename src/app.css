@@ -3179,3 +3179,11 @@ select.te-input { padding-right: 4px; }
 .smart-rule .smart-field-sel { min-width: 96px; }
 .smart-rule .smart-text { flex: 1 1 120px; min-width: 90px; }
 .smart-rule .smart-num { width: 78px; }
+
+/* Settings: the tab row stays put while a long tab scrolls, like the window
+   title above it (the scroller is .float-body in the main window and
+   .panel-body in the separate Settings window; the tabs are its direct child). */
+.settings-tabs {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--card);
+}

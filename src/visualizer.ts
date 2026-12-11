@@ -1,7 +1,7 @@
 import { getAudioGraph } from "./audio-graph";
 import { busOn } from "./bus";
 import { RhythmDetector, type RhythmFrame } from "./viz-rhythm";
-import { readVizTuning, effectiveTuning, nextAutoMode, type VizTuning } from "./viz-settings";
+import { readVizTuning, effectiveTuning, nextAutoMode, motionScale, barFollowScale, type VizTuning } from "./viz-settings";
 import { fitColor, parseColor, PALETTE_SIZE, rgbCss } from "./viz-palette";
 
 export type VizMode =
@@ -13,7 +13,8 @@ export type VizMode =
   | "Ashes" | "Waves" | "Charge"
   | "Puddle Ripples"
   | "Frequency Terrain" | "Kaleidoscope"
-  | "Skyline" | "Strings" | "Electric Arc" | "Pearls" | "Sidechain" | "Bounce" | "Spring Curtain";
+  | "Skyline" | "Strings" | "Electric Arc" | "Pearls" | "Sidechain" | "Bounce" | "Spring Curtain"
+  | "Constellation" | "Orbits" | "Silk Ribbons" | "Honeycomb" | "Pendulum Wave";
 
 export const VIZ_MODES: { id: VizMode; label: string }[] = [
   { id: "Classic Bars", label: "Classic Bars" },
@@ -62,6 +63,11 @@ export const VIZ_MODES: { id: VizMode; label: string }[] = [
   { id: "Sidechain", label: "Sidechain" },
   { id: "Bounce", label: "Bounce" },
   { id: "Spring Curtain", label: "Spring Curtain" },
+  { id: "Constellation", label: "Constellation" },
+  { id: "Orbits", label: "Orbits" },
+  { id: "Silk Ribbons", label: "Silk Ribbons" },
+  { id: "Honeycomb", label: "Honeycomb" },
+  { id: "Pendulum Wave", label: "Pendulum Wave" },
 
 
 ];
@@ -169,7 +175,7 @@ export function setupVisualizer(audio: HTMLAudioElement) {
   // ── Tuning + optional effects (all OFF by default; see viz-settings.ts) ──
   const prefersReducedMotion = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
   let tune: VizTuning = effectiveTuning(readVizTuning(localStorage, prefersReducedMotion()));
-  const motionK = () => tune.motion / 100;
+  const motionK = () => motionScale(tune); // Liveliness → animation speed
   const sensK = () => tune.sens / 100;
   let viewCtx = g2d;                       // the visible canvas
   let bufCanvas: HTMLCanvasElement | null = null;
@@ -281,9 +287,10 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     if (peakHold.length !== n) peakHold = new Array(n).fill(0);
     // Smoothing slider: attack/decay of the level follower (0..100).
     const s = fx.smoothing / 100;
-    // Motion intensity also sets how quickly the bars follow the level.
-    const attack = Math.min(0.95, (0.18 + 0.7 * s) * motionK());
-    const decay = Math.min(0.6, (0.05 + 0.25 * s) * motionK());
+    // Liveliness (the old Smoothing slider) sets how quickly the bars follow the level;
+    // the same slider scales the speed of the scenes (motionK). Safe mode is gentler.
+    const attack = (0.18 + 0.7 * s) * barFollowScale(tune);
+    const decay = (0.05 + 0.25 * s) * barFollowScale(tune);
     const sens = sensK();
     for (let i = 0; i < n; i++) {
       const target = Math.min(1, (raw[i] / slowMax) * sens);
@@ -394,7 +401,7 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     ambAll = follow(ambAll, all, up * 1.6, down * 1.4);
     const wantSpeed = silent ? 0 : 1;
     ambSpeed += (wantSpeed - ambSpeed) * (1 - Math.exp(-dt / (lively ? 0.5 : 1.2)));
-    const mdt = dt * motionK(); // Motion intensity scales animation speed
+    const mdt = dt * motionK(); // Liveliness scales animation speed
     ambFlow += mdt * ambSpeed * (lively ? 0.9 + 1.6 * ambAll : 0.55 + 0.7 * ambAll);
     const bands = silent ? new Array(AMBIENT_BANDS).fill(0) : d.slice();
     return { low: ambLow, mid: ambMid, high: ambHigh, all: ambAll, bands, dt: mdt, t: ambFlow };
@@ -3710,6 +3717,364 @@ export function setupVisualizer(audio: HTMLAudioElement) {
   }
 
 
+  // ---------------------------------------------------------------------
+  // Constellation — a night-sky star map. (Round 137) Stars sit on a loose grid and
+  // drift; the spectrum under each star sets its size and brightness, and
+  // neighbouring stars are joined by lines that glow when BOTH are loud.
+  // Every kick sends a ring of light travelling through the map (stars flash
+  // as it passes) and sometimes a shooting star streaks across.
+  // ---------------------------------------------------------------------
+  let csFlash: number[] = [];
+  let csPulses: { n: number; r: number }[] = [];
+  let csStars: { x: number; y: number; vx: number; vy: number; life: number; len: number }[] = [];
+  function drawConstellation(w: number, h: number) {
+    const dpr = dprOf();
+    const n = wideClamp(Math.round(w / (30 * dpr)), 16, 56);
+    const S = wideSignals(32);
+    const { P1, P2, HOT } = inkOf();
+    if (csFlash.length !== n) { csFlash = new Array(n).fill(0); csPulses = []; csStars = []; }
+    const mx = 8 * dpr, my = Math.min(9 * dpr, h * 0.14);
+    const xs: number[] = [], ys: number[] = [], lv: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const bx = (i + 0.15 + 0.7 * wideHash(i, 11)) / n;
+      const by = wideHash(i, 23);
+      xs.push(mx + (bx + 0.012 * Math.sin(S.t * 0.15 + i * 1.9)) * (w - 2 * mx));
+      ys.push(wideClamp(my + (by + 0.06 * Math.cos(S.t * 0.19 + i * 2.3)) * (h - 2 * my), my, h - my));
+      lv.push(bandAt(S.d, xs[i] / w));
+    }
+    if (S.hit) {
+      if (csPulses.length < 4) csPulses.push({ n: Math.floor(Math.random() * n), r: 0 });
+      if (csStars.length < 3 && Math.random() < 0.6) {
+        const sp = w * (0.8 + 0.5 * Math.random());
+        csStars.push({ x: w * (0.05 + 0.5 * Math.random()), y: h * 0.12 * Math.random(), vx: sp, vy: sp * 0.3, life: 1, len: w * 0.13 });
+      }
+    }
+    const ring = Math.max(26 * dpr, w * 0.05);
+    for (let i = 0; i < n; i++) csFlash[i] *= Math.exp(-S.dt / 0.4);
+    for (let k = csPulses.length - 1; k >= 0; k--) {
+      const p = csPulses[k];
+      p.r += S.dt * w * 0.55;
+      const fade = 1 - p.r / (w * 0.75);
+      if (fade <= 0) { csPulses.splice(k, 1); continue; }
+      for (let i = 0; i < n; i++) {
+        const e = 1 - Math.abs(Math.hypot(xs[i] - xs[p.n], ys[i] - ys[p.n]) - p.r) / ring;
+        if (e > 0) csFlash[i] = Math.max(csFlash[i], e * fade);
+      }
+    }
+    // the lines
+    const D = Math.max(h * 1.25, (w / n) * 3.4);
+    g2d.lineCap = "round";
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < Math.min(n, i + 10); j++) {
+        const d = Math.hypot(xs[i] - xs[j], ys[i] - ys[j]);
+        if (d > D) continue;
+        const t = 1 - d / D;
+        const lvm = Math.min(lv[i], lv[j]), fl = Math.min(csFlash[i], csFlash[j]);
+        const a = Math.min(1, (t * (0.1 + 0.42 * lvm) + 0.7 * t * fl) * (isLightTheme() ? 1.35 : 1));
+        if (a < 0.02) continue;
+        g2d.strokeStyle = fl > 0.3 ? HOT(a) : P1(a);
+        g2d.lineWidth = dpr * (0.7 + 1.0 * lvm + 0.9 * fl);
+        g2d.beginPath(); g2d.moveTo(xs[i], ys[i]); g2d.lineTo(xs[j], ys[j]); g2d.stroke();
+      }
+    }
+    g2d.lineCap = "butt";
+    // the stars
+    for (let i = 0; i < n; i++) {
+      const L = lv[i], f = csFlash[i];
+      const tw = 0.78 + 0.22 * Math.sin(S.t * 2.6 + i * 5.1);
+      const r = dpr * (1.1 + 2.5 * L + 2.4 * f);
+      if (L > 0.45 || f > 0.2) {
+        const gr = g2d.createRadialGradient(xs[i], ys[i], 0, xs[i], ys[i], r * 3.6);
+        gr.addColorStop(0, P1((0.28 + 0.3 * f) * tw));
+        gr.addColorStop(1, P1(0));
+        g2d.fillStyle = gr;
+        g2d.beginPath(); g2d.arc(xs[i], ys[i], r * 3.6, 0, TAU); g2d.fill();
+      }
+      g2d.fillStyle = f > 0.35 || L > 0.78 ? HOT(0.95 * tw) : L > 0.35 ? P1(0.9 * tw) : P2(0.7 * tw);
+      g2d.beginPath(); g2d.arc(xs[i], ys[i], r, 0, TAU); g2d.fill();
+      if (r > 3 * dpr) {   // little four-point sparkle on the big ones
+        g2d.strokeStyle = HOT(0.45 * tw);
+        g2d.lineWidth = Math.max(1, 0.8 * dpr);
+        g2d.beginPath();
+        g2d.moveTo(xs[i] - r * 2, ys[i]); g2d.lineTo(xs[i] + r * 2, ys[i]);
+        g2d.moveTo(xs[i], ys[i] - r * 2); g2d.lineTo(xs[i], ys[i] + r * 2);
+        g2d.stroke();
+      }
+    }
+    // shooting stars
+    for (let k = csStars.length - 1; k >= 0; k--) {
+      const s = csStars[k];
+      s.x += s.vx * S.dt; s.y += s.vy * S.dt; s.life -= S.dt / 0.9;
+      if (s.life <= 0 || s.x > w + s.len) { csStars.splice(k, 1); continue; }
+      const sp = Math.hypot(s.vx, s.vy), tx = s.x - (s.vx / sp) * s.len, ty = s.y - (s.vy / sp) * s.len;
+      const gr = g2d.createLinearGradient(s.x, s.y, tx, ty);
+      gr.addColorStop(0, HOT(0.9 * s.life));
+      gr.addColorStop(1, P1(0));
+      g2d.strokeStyle = gr;
+      g2d.lineWidth = Math.max(1, 1.6 * dpr);
+      g2d.lineCap = "round";
+      g2d.beginPath(); g2d.moveTo(s.x, s.y); g2d.lineTo(tx, ty); g2d.stroke();
+      g2d.lineCap = "butt";
+    }
+  }
+
+  // =====================================================================
+  // Round 136 scenes: Orbits · Silk Ribbons · Honeycomb · Pendulum Wave
+  // All of them take their signals from wideSignals() and their colours from
+  // inkOf(), exactly like the Round 135 scenes above, and respect the Bloom
+  // toggle. Per-scene state lives in module-level variables.
+  // =====================================================================
+
+  // ---------------------------------------------------------------------
+  // Orbits — a tiny solar system. Seven elliptical orbits fill the stage; each
+  // carries a planet (with a moon and a fading tail) whose size, glow and
+  // speed follow its own pair of frequency bands. The sun in the middle swells
+  // with the bass and every kick sends a shockwave ring out through the orbits.
+  // ---------------------------------------------------------------------
+  let orbAng: number[] = [], orbMoon: number[] = [], orbShock: number[] = [];
+  function drawOrbits(w: number, h: number) {
+    const dpr = dprOf();
+    const R = 7;
+    const S = wideSignals(R * 2);
+    const { c1, c2, P1, P2, HOT } = inkOf();
+    const ramp = rampOf(c1, c2, R);
+    if (orbAng.length !== R) {
+      orbAng = Array.from({ length: R }, (_, k) => wideHash(k, 7) * TAU);
+      orbMoon = Array.from({ length: R }, (_, k) => wideHash(k, 9) * TAU);
+      orbShock = [];
+    }
+    if (S.hit) orbShock.push(0);
+    const cx = w / 2, cy = h / 2;
+    const bRx = w * 0.47, bRy = h * 0.45;
+    const unit = Math.min(w, h);
+    // orbit rings
+    g2d.lineWidth = Math.max(1, 0.9 * dpr);
+    for (let k = 0; k < R; k++) {
+      const f = (k + 1.4) / (R + 0.4);
+      const lvl = (S.d[2 * k] + S.d[2 * k + 1]) / 2;
+      g2d.strokeStyle = P1(0.06 + 0.16 * lvl);
+      g2d.beginPath(); g2d.ellipse(cx, cy, bRx * f, bRy * f, 0, 0, TAU); g2d.stroke();
+    }
+    // shockwaves
+    for (let i = orbShock.length - 1; i >= 0; i--) {
+      orbShock[i] += S.dt * 1.1;
+      const r = orbShock[i];
+      if (r >= 1) { orbShock.splice(i, 1); continue; }
+      g2d.strokeStyle = HOT(0.45 * (1 - r));
+      g2d.lineWidth = Math.max(1, (2.2 - 1.4 * r) * dpr);
+      g2d.beginPath(); g2d.ellipse(cx, cy, bRx * r, bRy * r, 0, 0, TAU); g2d.stroke();
+    }
+    // sun
+    const sr = unit * (0.07 + 0.035 * S.low + 0.06 * S.kick);
+    const sg = g2d.createRadialGradient(cx, cy, 0, cx, cy, sr * 2.6);
+    sg.addColorStop(0, HOT(0.95));
+    sg.addColorStop(0.22, P1(0.75));
+    sg.addColorStop(0.55, P2(0.22));
+    sg.addColorStop(1, P2(0));
+    g2d.fillStyle = sg;
+    g2d.beginPath(); g2d.arc(cx, cy, sr * 2.6, 0, TAU); g2d.fill();
+    // planets
+    for (let k = 0; k < R; k++) {
+      const f = (k + 1.4) / (R + 0.4);
+      const dir = k % 2 ? -1 : 1;
+      const lvl = (S.d[2 * k] + S.d[2 * k + 1]) / 2;
+      const speed = (0.62 / (0.45 + f * 1.25)) * (0.55 + 1.3 * lvl + 0.8 * S.kick);
+      orbAng[k] += dir * speed * S.dt;
+      orbMoon[k] += S.dt * (2.2 + 3.2 * lvl);
+      const rx = bRx * f, ry = bRy * f;
+      const a = orbAng[k];
+      const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
+      const pr = Math.max(2 * dpr, unit * (0.016 + 0.034 * lvl) * (0.7 + 0.5 * f));
+      // tail
+      for (let j = 1; j <= 16; j++) {
+        const aj = a - dir * j * 0.05 * (1 + speed);
+        const tx = cx + Math.cos(aj) * rx, ty = cy + Math.sin(aj) * ry;
+        g2d.fillStyle = ramp[k](0.5 * (1 - j / 17) * (0.35 + lvl));
+        g2d.beginPath(); g2d.arc(tx, ty, pr * (1 - j / 20) * 0.75, 0, TAU); g2d.fill();
+      }
+      // glow + body
+      const gg = g2d.createRadialGradient(px, py, 0, px, py, pr * 3.4);
+      gg.addColorStop(0, ramp[k](0.25 + 0.5 * lvl));
+      gg.addColorStop(1, ramp[k](0));
+      g2d.fillStyle = gg;
+      g2d.beginPath(); g2d.arc(px, py, pr * 3.4, 0, TAU); g2d.fill();
+      g2d.fillStyle = ramp[k](0.95);
+      g2d.beginPath(); g2d.arc(px, py, pr, 0, TAU); g2d.fill();
+      g2d.fillStyle = HOT(0.55);
+      g2d.beginPath(); g2d.arc(px - pr * 0.3, py - pr * 0.3, pr * 0.38, 0, TAU); g2d.fill();
+      // moon
+      const mr = pr * 2.1;
+      g2d.fillStyle = HOT(0.55 + 0.35 * lvl);
+      g2d.beginPath(); g2d.arc(px + Math.cos(orbMoon[k]) * mr, py + Math.sin(orbMoon[k]) * mr * 0.7, Math.max(1, pr * 0.3), 0, TAU); g2d.fill();
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Silk Ribbons — three twisting ribbons (bass, mids, treble) drift across the
+  // stage. Where the spectrum is strong they swell and billow; as each ribbon
+  // twists, its front and back faces shade differently and the folds catch a
+  // thin bright edge.
+  // ---------------------------------------------------------------------
+  let rbT = 0;
+  function drawRibbons(w: number, h: number) {
+    const dpr = dprOf();
+    const n = 32;
+    const S = wideSignals(n);
+    const { c1, c2, HOT } = inkOf();
+    rbT += S.dt * (0.5 + 0.9 * S.all + 1.5 * S.kick);
+    const PS = [painter(c1), painter(mix(c1, c2, 0.5)), painter(c2)];
+    const lv = [S.low, S.mid, S.high];
+    const cy = h / 2;
+    const slices = wideClamp(Math.round(w / (5 * dpr)), 40, 220);
+    for (let r = 0; r < 3; r++) {
+      const P = PS[r];
+      const y1: number[] = [], y2: number[] = [], tw: number[] = [];
+      for (let s = 0; s <= slices; s++) {
+        const u = s / slices;
+        const fu = u * (n - 1), fi = Math.floor(fu), ff = fu - fi;
+        const dv = S.d[fi] + (S.d[Math.min(n - 1, fi + 1)] - S.d[fi]) * ff;
+        const e = 0.5 * dv + 0.5 * lv[r];
+        const y = cy + h * (0.1 + 0.26 * e) * Math.sin(u * TAU * (1.1 + 0.35 * r) + rbT * (0.9 + 0.3 * r) + r * 2.1)
+          + h * 0.05 * Math.sin(u * TAU * 2.7 - rbT * 1.3 + r);
+        const t = Math.cos(u * TAU * (1.6 + 0.4 * r) + rbT * 0.8 + r * 1.7);
+        const wd = h * (0.05 + 0.1 * e) * t;
+        y1.push(y - wd); y2.push(y + wd); tw.push(t);
+      }
+      // slice edges are snapped to whole pixels so neighbouring translucent quads never overlap or leave seams
+      for (let s = 0; s < slices; s++) {
+        const t = (tw[s] + tw[s + 1]) / 2;
+        const at = Math.abs(t);
+        const x0 = Math.round((s / slices) * w), x1 = Math.round(((s + 1) / slices) * w);
+        if (x1 <= x0) continue;
+        g2d.fillStyle = t > 0 ? P(0.3 + 0.45 * at) : P(0.14 + 0.26 * at);
+        g2d.beginPath();
+        g2d.moveTo(x0, y1[s]); g2d.lineTo(x1, y1[s + 1]); g2d.lineTo(x1, y2[s + 1]); g2d.lineTo(x0, y2[s]);
+        g2d.closePath(); g2d.fill();
+      }
+      if (fx.bloom) { g2d.shadowColor = c1; g2d.shadowBlur = 6 * dpr; }
+      g2d.lineWidth = Math.max(1, 1.3 * dpr);
+      for (const ys of [y1, y2]) {
+        g2d.strokeStyle = HOT(0.38);
+        g2d.beginPath();
+        for (let s = 0; s <= slices; s++) { const x = (s / slices) * w; s ? g2d.lineTo(x, ys[s]) : g2d.moveTo(x, ys[s]); }
+        g2d.stroke();
+      }
+      g2d.shadowBlur = 0;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Honeycomb — a field of hexagonal cells. The spectrum fills it from the
+  // bottom like an equalizer made of honey cells (colour shifts from c1 below
+  // to c2 above); every kick launches a ring of light from the centre that
+  // sweeps across the whole comb.
+  // ---------------------------------------------------------------------
+  let hcVal: number[] = [], hcWaves: number[] = [];
+  function drawHoneycomb(w: number, h: number) {
+    const dpr = dprOf();
+    const n = 32;
+    const S = wideSignals(n);
+    const { c1, c2, P1, HOT } = inkOf();
+    const ramp = rampOf(c1, c2, 6);
+    const s = wideClamp(h / 7, 9 * dpr, 26 * dpr);
+    const hw = Math.sqrt(3) * s;
+    const cols = Math.ceil(w / hw) + 1, rows = Math.ceil(h / (1.5 * s)) + 1;
+    if (hcVal.length !== cols * rows) hcVal = new Array(cols * rows).fill(0);
+    if (S.hit) hcWaves.push(0);
+    const maxR = Math.hypot(w, h) / 2 * 1.15;
+    for (let i = hcWaves.length - 1; i >= 0; i--) {
+      hcWaves[i] += S.dt * Math.max(w, h) * 0.85;
+      if (hcWaves[i] > maxR) hcWaves.splice(i, 1);
+    }
+    const vx: number[] = [], vy: number[] = [];
+    for (let k = 0; k < 6; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 3; vx.push(Math.cos(a) * s * 0.9); vy.push(Math.sin(a) * s * 0.9); }
+    const outline = new Path2D();
+    const hex = (p: Path2D, x: number, y: number) => {
+      p.moveTo(x + vx[0], y + vy[0]);
+      for (let k = 1; k < 6; k++) p.lineTo(x + vx[k], y + vy[k]);
+      p.closePath();
+    };
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = c * hw + (r & 1 ? hw / 2 : 0), y = r * 1.5 * s + s * 0.2;
+        const bi = Math.min(n - 1, Math.floor(wideClamp(x / w) * (n - 1)));
+        const v = S.d[bi] * 1.08;
+        const u = 1 - y / h;
+        let target = wideClamp((v - u) * 5 + 0.3);
+        const dist = Math.hypot(x - w / 2, y - h / 2);
+        for (const wr of hcWaves) {
+          const k = 1 - Math.abs(dist - wr) / (s * 2.6);
+          if (k > 0) target = Math.max(target, k * 0.95 * (1 - wr / maxR));
+        }
+        const idx = r * cols + c;
+        hcVal[idx] += (target - hcVal[idx]) * (target > hcVal[idx] ? 0.5 : 0.1);
+        const val = hcVal[idx];
+        hex(outline, x, y);
+        if (val > 0.04) {
+          const p = new Path2D(); hex(p, x, y);
+          g2d.fillStyle = ramp[Math.round(wideClamp(u) * 5)](0.06 + 0.6 * val);
+          g2d.fill(p);
+          if (val > 0.55) { g2d.strokeStyle = HOT((val - 0.55) * 1.4); g2d.lineWidth = Math.max(1, dpr); g2d.stroke(p); }
+        }
+      }
+    }
+    g2d.strokeStyle = P1(0.1); g2d.lineWidth = Math.max(1, 0.8 * dpr);
+    g2d.stroke(outline);
+  }
+
+  // ---------------------------------------------------------------------
+  // Pendulum Wave — a row of glowing beads, each oscillating on its own rail at
+  // a slightly different rate, so the row drifts in and out of phase and draws
+  // travelling waves, snakes and brief perfect lines. Swing width follows the
+  // band above each rail and the beads flare as they race through the centre.
+  // ---------------------------------------------------------------------
+  let pwT = 0;
+  function drawPendulumWave(w: number, h: number) {
+    const dpr = dprOf();
+    const m = wideClamp(Math.round(w / (20 * dpr)), 12, 30);
+    const S = wideSignals(m);
+    const { c1, c2, P1, P2, HOT } = inkOf();
+    const ramp = rampOf(c1, c2, 8);
+    pwT += S.dt * (0.55 + 0.9 * S.all + 0.9 * S.kick);
+    const cy = h / 2, slot = w / m;
+    const pts: { x: number; y: number; v: number }[] = [];
+    for (let i = 0; i < m; i++) {
+      const x = (i + 0.5) * slot;
+      const phase = pwT * TAU * 0.16 * (1 + i * 0.045);
+      const amp = h * 0.4 * (0.35 + 0.65 * S.d[i]);
+      pts.push({ x, y: cy + amp * Math.sin(phase), v: Math.abs(Math.cos(phase)) });
+    }
+    // rails + centre line
+    g2d.lineWidth = Math.max(1, dpr);
+    g2d.strokeStyle = P1(0.07);
+    for (const p of pts) { g2d.beginPath(); g2d.moveTo(p.x, cy - h * 0.43); g2d.lineTo(p.x, cy + h * 0.43); g2d.stroke(); }
+    g2d.strokeStyle = P1(0.12);
+    g2d.beginPath(); g2d.moveTo(0, cy); g2d.lineTo(w, cy); g2d.stroke();
+    // the wave the beads draw
+    const line = new Path2D();
+    line.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < m - 1; i++) line.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+    line.lineTo(pts[m - 1].x, pts[m - 1].y);
+    if (fx.bloom) { g2d.shadowColor = c1; g2d.shadowBlur = 8 * dpr; }
+    g2d.strokeStyle = P2(0.5); g2d.lineWidth = Math.max(1.2, 1.6 * dpr);
+    g2d.stroke(line);
+    g2d.shadowBlur = 0;
+    // beads
+    for (let i = 0; i < m; i++) {
+      const p = pts[i];
+      const r = wideClamp(slot * 0.3, 3 * dpr, 11 * dpr) * (0.75 + 0.5 * S.d[i]) * (1 + 0.25 * S.kick);
+      const col = ramp[Math.round((i / Math.max(1, m - 1)) * 7)];
+      const gg = g2d.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3);
+      gg.addColorStop(0, col(0.15 + 0.6 * p.v)); gg.addColorStop(1, col(0));
+      g2d.fillStyle = gg;
+      g2d.beginPath(); g2d.arc(p.x, p.y, r * 3, 0, TAU); g2d.fill();
+      g2d.fillStyle = col(0.95);
+      g2d.beginPath(); g2d.arc(p.x, p.y, r, 0, TAU); g2d.fill();
+      g2d.fillStyle = HOT(0.35 + 0.55 * p.v);
+      g2d.beginPath(); g2d.arc(p.x - r * 0.28, p.y - r * 0.28, r * 0.4, 0, TAU); g2d.fill();
+    }
+  }
+
   function drawMode() {
     const w = canvas.width, h = canvas.height;
     if (!w || !h) return;
@@ -3726,6 +4091,11 @@ export function setupVisualizer(audio: HTMLAudioElement) {
     if (mode === "Sidechain") return drawSidechain(w, h);
     if (mode === "Bounce") return drawBounce(w, h);
     if (mode === "Spring Curtain") return drawSpringCurtain(w, h);
+    if (mode === "Constellation") return drawConstellation(w, h);
+    if (mode === "Orbits") return drawOrbits(w, h);
+    if (mode === "Silk Ribbons") return drawRibbons(w, h);
+    if (mode === "Honeycomb") return drawHoneycomb(w, h);
+    if (mode === "Pendulum Wave") return drawPendulumWave(w, h);
     // Ambient & beat-driven scenes (they manage their own signals/particles).
     if (mode === "Aurora" || mode === "Aurora II") return drawAurora(w, h, mode === "Aurora II");
     if (mode === "Tide" || mode === "Tide II") return drawTide(w, h, mode === "Tide II");

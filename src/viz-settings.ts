@@ -6,7 +6,7 @@ import type { VizMode } from "./visualizer";
 
 export interface VizTuning {
   sens: number;       // 25..200 % — how strongly the picture follows the level
-  motion: number;     // 20..150 % — speed of animation
+  liveliness: number; // 0..100 — the old "Smoothing" key: how fast bars follow AND how fast scenes move
   palette: boolean;   // colour the picture from the cover's palette
   safe: boolean;      // calm mode: no flashes, slower motion
   auto: boolean;      // switch mode by itself
@@ -20,10 +20,10 @@ export interface VizTuning {
 }
 
 export const TUNING_DEFAULTS: VizTuning = {
-  sens: 100, motion: 100, palette: false, safe: false, auto: false, autoSecs: 30,
+  sens: 100, liveliness: 50, palette: false, safe: false, auto: false, autoSecs: 30,
   vignette: false, grain: false, cycle: false, symmetry: false, chroma: false, strength: 50,
 };
-export const SAFE_MOTION_CAP = 40;
+export const SAFE_MOTION_CAP = 0.4;
 
 type Store = Pick<Storage, "getItem">;
 
@@ -38,7 +38,7 @@ export function readVizTuning(store: Store, prefersReduced = false): VizTuning {
   const safeRaw = store.getItem("melo-viz-safe");
   return {
     sens: num(store, "melo-viz-sens", 100, 25, 200),
-    motion: num(store, "melo-viz-motion", 100, 20, 150),
+    liveliness: num(store, "melo-viz-smoothing", 50, 0, 100),
     palette: on("palette"),
     safe: safeRaw === null ? prefersReduced : safeRaw === "1",
     auto: on("auto"),
@@ -49,11 +49,24 @@ export function readVizTuning(store: Store, prefersReduced = false): VizTuning {
   };
 }
 
-/** Safe mode: no flashing / grain / cycling, slower motion, gentler effects. */
+/** Safe mode: no flashing / grain / cycling, gentler effects (motion is capped in motionScale). */
 export function effectiveTuning(t: VizTuning): VizTuning {
   if (!t.safe) return t;
-  return { ...t, motion: Math.min(t.motion, SAFE_MOTION_CAP), chroma: false, grain: false, cycle: false, strength: Math.min(t.strength, 50) };
+  return { ...t, chroma: false, grain: false, cycle: false, strength: Math.min(t.strength, 50) };
 }
+
+/**
+ * Animation speed factor from Liveliness: 0 → 0.3×, 50 (default) → 1×,
+ * 100 → 1.5×. Safe mode never goes above SAFE_MOTION_CAP.
+ */
+export function motionScale(t: Pick<VizTuning, "liveliness" | "safe">): number {
+  const l = Math.min(100, Math.max(0, t.liveliness));
+  const k = l <= 50 ? 0.3 + 0.7 * (l / 50) : 1 + 0.5 * ((l - 50) / 50);
+  return t.safe ? Math.min(k, SAFE_MOTION_CAP) : k;
+}
+
+/** How quickly the bars follow the sound in Safe mode (gentler); 1 otherwise. */
+export const barFollowScale = (t: Pick<VizTuning, "safe">) => (t.safe ? 0.5 : 1);
 
 /** The next mode in the enabled list (wraps); unknown current starts at the first. */
 export function nextAutoMode(enabled: VizMode[], current: VizMode): VizMode {

@@ -376,6 +376,40 @@ pub fn set_rating_mpeg(path: &Path, stars: u8) -> Result<(), String> {
     file.save_to_path(path, WriteOptions::default()).map_err(|e| format!("Writing the rating failed: {e}"))
 }
 
+/// Extra ID3v2 tags bigger than this are not moved around (a normal tag is a
+/// few KB; an embedded cover can make one a few MB).
+const MAX_DETACHED_ID3: u64 = 64 * 1024 * 1024;
+
+fn read_range(path: &Path, from: u64, len: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = fs::File::open(path)?;
+    f.seek(SeekFrom::Start(from))?;
+    let mut buf = vec![0u8; len as usize];
+    f.read_exact(&mut buf)?;
+    Ok(buf)
+}
+
+/// Rewrites `path` with `remove_len` bytes at `at` replaced by `insert`
+/// (streamed through a sibling file, then renamed over the original).
+fn splice_file(path: &Path, at: u64, remove_len: u64, insert: &[u8]) -> std::io::Result<()> {
+    use std::io::{copy, Read, Seek, SeekFrom, Write};
+    let out_path = path.with_extension("splice.tmp");
+    let result = (|| {
+        let mut src = fs::File::open(path)?;
+        let mut dst = fs::File::create(&out_path)?;
+        copy(&mut (&mut src).take(at), &mut dst)?;
+        dst.write_all(insert)?;
+        src.seek(SeekFrom::Start(at + remove_len))?;
+        copy(&mut src, &mut dst)?;
+        dst.sync_all()
+    })();
+    if let Err(e) = result {
+        let _ = fs::remove_file(&out_path);
+        return Err(e);
+    }
+    fs::rename(&out_path, path).inspect_err(|_| { let _ = fs::remove_file(&out_path); })
+}
+
 fn temp_path_for(path: &Path) -> PathBuf {
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "track".into());
     path.with_file_name(format!(".{name}.melo-tag.tmp"))
@@ -401,12 +435,34 @@ pub fn write_safely_rated(path: &Path, tagged: &TaggedFile, mp3_rating: Option<u
         let _ = fs::remove_file(&tmp);
         Err(msg)
     };
+    // Stacked ID3v2 tags (an older tag left in front of the audio by another
+    // tagger): lofty identifies a file again when writing and gives up with
+    // "No format could be determined" when the extra tag(s) hide the first
+    // MP3 frame. So the extra tags are taken out of the temp copy while the
+    // tags are written, then put back byte-for-byte right behind the new
+    // first tag — the edit goes to the tag players read, nothing is lost.
+    let mut detached: Vec<u8> = Vec::new();
+    if let Some((from, to)) = crate::library_db::extra_id3v2_span(&tmp) {
+        if to - from > MAX_DETACHED_ID3 {
+            return cleanup("The extra ID3 tags at the start of this file are too large to edit safely".into());
+        }
+        detached = match read_range(&tmp, from, to - from).and_then(|b| splice_file(&tmp, from, to - from, &[]).map(|_| b)) {
+            Ok(b) => b,
+            Err(e) => return cleanup(format!("Cannot prepare the file for writing: {e}")),
+        };
+    }
     if let Err(e) = tagged.save_to_path(&tmp, WriteOptions::default()) {
         return cleanup(format!("Writing the tags failed: {e}"));
     }
     if let (Some(stars), true) = (mp3_rating, is_mpeg(tagged)) {
         if let Err(e) = set_rating_mpeg(&tmp, stars) {
             return cleanup(e);
+        }
+    }
+    if !detached.is_empty() {
+        let first_end = fs::File::open(&tmp).ok().and_then(|mut f| crate::library_db::id3v2_total_len(&mut f, 0)).unwrap_or(0);
+        if let Err(e) = splice_file(&tmp, first_end, 0, &detached) {
+            return cleanup(format!("Cannot restore the file's other tags: {e}"));
         }
     }
     // Flush the copy to disk before it replaces the original.
@@ -468,5 +524,141 @@ pub fn common_fields(all: &[TagFields]) -> CommonFields {
         disc_total: common(all.iter().map(|f| f.disc_total)),
         has_cover: common(all.iter().map(|f| f.has_cover)),
         rating: common(all.iter().map(|f| f.rating)),
+    }
+}
+
+#[cfg(test)]
+mod stacked_id3_tests {
+    use super::*;
+    use lofty::file::TaggedFileExt;
+
+    fn syncsafe(n: usize) -> [u8; 4] { [((n >> 21) & 0x7f) as u8, ((n >> 14) & 0x7f) as u8, ((n >> 7) & 0x7f) as u8, (n & 0x7f) as u8] }
+
+    /// An ID3v2 tag of exactly `total` bytes: one text frame, the rest padding.
+    fn id3v2(version: u8, frame_id: &str, text: &str, total: usize) -> Vec<u8> {
+        let mut frame = Vec::new();
+        frame.extend_from_slice(frame_id.as_bytes());
+        let body_len = 1 + text.len();
+        if version == 4 { frame.extend_from_slice(&syncsafe(body_len)); } else { frame.extend_from_slice(&(body_len as u32).to_be_bytes()); }
+        frame.extend_from_slice(&[0, 0, 3]); // flags, UTF-8 / ISO encoding byte
+        frame.extend_from_slice(text.as_bytes());
+        let mut t = b"ID3".to_vec();
+        t.extend_from_slice(&[version, 0, 0]);
+        t.extend_from_slice(&syncsafe(total - 10));
+        t.extend_from_slice(&frame);
+        t.resize(total, 0);
+        if version == 3 { t[10 + 10] = 0; } // ISO-8859-1 encoding byte for v2.3
+        t
+    }
+
+    /// MPEG-1 Layer III, 128 kbps, 44.1 kHz, 417-byte frames of silence.
+    fn audio(frames: usize) -> Vec<u8> {
+        let mut v = Vec::new();
+        for _ in 0..frames { v.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x00]); v.resize(v.len() + 413, 0); }
+        v
+    }
+
+    fn file(dir: &Path, name: &str, tags: &[Vec<u8>], frames: usize) -> PathBuf {
+        let mut bytes = Vec::new();
+        for t in tags { bytes.extend_from_slice(t); }
+        bytes.extend_from_slice(&audio(frames));
+        let p = dir.join(name);
+        fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    fn tmpdir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("melo_stacked_{tag}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn read(p: &Path) -> TaggedFile { crate::library_db::read_tagged_tolerant(p).unwrap() }
+    fn title(t: &TaggedFile) -> Option<String> { t.primary_tag().or(t.first_tag()).and_then(|x| x.title().map(|s| s.to_string())) }
+
+    #[test]
+    fn the_synthetic_file_reproduces_the_original_failure() {
+        // Same layout as the reported Tabrik.mp3: a 4096-byte v2.3 tag, then a
+        // 1881-byte v2.4 tag, then audio. Plain lofty cannot write it.
+        let d = tmpdir("repro");
+        let p = file(&d, "a.mp3", &[id3v2(3, "TIT2", "Old", 4096), id3v2(4, "TPE1", "Stale advert", 1881)], 40);
+        let mut t = read(&p);
+        t.primary_tag_mut().unwrap().set_title("New".into());
+        let err = t.save_to_path(&p, WriteOptions::default()).unwrap_err().to_string();
+        assert!(err.contains("No format could be determined"), "{err}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn writing_a_file_with_stacked_id3v2_tags_works_and_loses_nothing() {
+        let d = tmpdir("write");
+        let first = id3v2(3, "TIT2", "Old title", 4096);
+        let extra = id3v2(4, "TPE1", "Stale advert", 1881);
+        let p = file(&d, "a.mp3", &[first.clone(), extra.clone()], 40);
+        let original_audio = audio(40);
+
+        let mut t = read(&p);
+        t.primary_tag_mut().unwrap().set_title("New title".into());
+        write_safely(&p, &t).expect("write must succeed");
+
+        let after = fs::read(&p).unwrap();
+        // 1. the edit is in the tag players read (the FIRST one)
+        assert_eq!(title(&read(&p)).as_deref(), Some("New title"));
+        // 2. the audio is byte-identical, and still the last bytes of the file
+        assert!(after.ends_with(&original_audio), "audio frames untouched");
+        // 3. the extra tag is still there, byte-for-byte, right behind the new first tag
+        let first_len = { let mut f = fs::File::open(&p).unwrap(); crate::library_db::id3v2_total_len(&mut f, 0).unwrap() as usize };
+        assert_eq!(&after[first_len..first_len + extra.len()], &extra[..], "extra tag preserved");
+        assert_eq!(after.len(), first_len + extra.len() + original_audio.len());
+        // 4. no temp files left behind
+        let leftovers: Vec<_> = fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n != "a.mp3").collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rating_can_be_written_to_a_stacked_file_in_the_same_save() {
+        let d = tmpdir("rating");
+        let p = file(&d, "a.mp3", &[id3v2(3, "TIT2", "Old", 4096), id3v2(4, "TPE1", "Stale", 1881)], 40);
+        let mut t = read(&p);
+        t.primary_tag_mut().unwrap().set_title("Rated".into());
+        write_safely_rated(&p, &t, Some(4)).expect("write with rating");
+        assert_eq!(title(&read(&p)).as_deref(), Some("Rated"));
+        assert_eq!(read_rating_mpeg_for_test(&p), 4);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn three_stacked_tags_and_a_single_tag_file_both_work() {
+        let d = tmpdir("three");
+        let extras = [id3v2(4, "TPE1", "Second", 700), id3v2(3, "TALB", "Third", 600)];
+        let p = file(&d, "three.mp3", &[id3v2(3, "TIT2", "One", 2048), extras[0].clone(), extras[1].clone()], 30);
+        let mut t = read(&p);
+        t.primary_tag_mut().unwrap().set_title("Edited".into());
+        write_safely(&p, &t).unwrap();
+        let after = fs::read(&p).unwrap();
+        let first_len = { let mut f = fs::File::open(&p).unwrap(); crate::library_db::id3v2_total_len(&mut f, 0).unwrap() as usize };
+        assert_eq!(&after[first_len..first_len + 700 + 600], &[extras[0].clone(), extras[1].clone()].concat()[..]);
+        assert_eq!(title(&read(&p)).as_deref(), Some("Edited"));
+
+        // The ordinary case is untouched by the new code path.
+        let q = file(&d, "single.mp3", &[id3v2(3, "TIT2", "Solo", 2048)], 30);
+        let mut s = read(&q);
+        s.primary_tag_mut().unwrap().set_title("Solo 2".into());
+        write_safely(&q, &s).unwrap();
+        assert_eq!(title(&read(&q)).as_deref(), Some("Solo 2"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    fn read_rating_mpeg_for_test(p: &Path) -> u8 {
+        let mut f = fs::File::open(p).unwrap();
+        use lofty::config::ParseOptions;
+        use lofty::id3::v2::Frame;
+        use lofty::mpeg::MpegFile;
+        let file = MpegFile::read_from(&mut f, ParseOptions::new()).unwrap();
+        let tag = file.id3v2().unwrap();
+        let frames: Vec<_> = (&*tag).into_iter().filter_map(|fr| match fr { Frame::Popularimeter(p) => Some(p.clone()), _ => None }).collect();
+        frames.first().map(|p| stars_from_popm(p.rating)).unwrap_or(0)
     }
 }
