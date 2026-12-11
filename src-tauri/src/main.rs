@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod edge_snap;
+mod thumb_bar;
 mod instance_guard;
 mod library_db;
 mod tag_edit;
@@ -538,12 +539,36 @@ fn install_edge_snap(window: tauri::WebviewWindow) {
     let _ = window;
 }
 
-/// The "Snap windows to screen edges" setting, shared by every window.
+/// Previous / Play-Pause / Next buttons under Melo's taskbar preview (Windows only).
+/// Runs on the window's own thread, like install_edge_snap.
+#[tauri::command]
+fn install_thumb_bar(window: tauri::WebviewWindow, app: tauri::AppHandle) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        thumb_bar::win::install(hwnd.0 as isize, app);
+    }
+    #[cfg(not(windows))]
+    let _ = (window, app);
+}
+
+/// Keeps the taskbar button's Play / Pause icon in step with the player.
+#[tauri::command]
+fn set_thumb_bar_playing(window: tauri::WebviewWindow, playing: bool) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        thumb_bar::win::set_playing(hwnd.0 as isize, playing);
+    }
+    #[cfg(not(windows))]
+    let _ = (window, playing);
+}
+
+/// "Merge and remove extra ID3 tags when saving" (Settings → General), shared by every window.
 #[tauri::command]
 fn set_strip_extra_id3(enabled: bool) {
     tag_edit::set_strip_extra_id3(enabled);
 }
 
+/// The "Snap windows to screen edges" setting, shared by every window.
 #[tauri::command]
 fn set_edge_snap(enabled: bool) {
     edge_snap::set_enabled(enabled);
@@ -1107,6 +1132,8 @@ fn main() {
             install_edge_snap,
             set_edge_snap,
             set_strip_extra_id3,
+            install_thumb_bar,
+            set_thumb_bar_playing,
             library_db::start_managed_library_scan,
             library_db::cancel_library_scan,
             library_db::list_library_roots,

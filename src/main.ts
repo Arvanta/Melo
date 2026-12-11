@@ -21,6 +21,7 @@ import { debounceForFlush, persistGeometry, resolveAndClampGeometry } from "./wi
 import { enableEdgeSnap } from "./window-snap";
 import { syncTagPrefs } from "./tag-prefs";
 import { enablePlayerDrag } from "./player-drag";
+import { enableTaskbarButtons } from "./taskbar";
 import { readSkinLikes, toggleSkinLike, splitByLiked } from "./skin-likes";
 
 type ToastFn = (msg: string) => void;
@@ -1244,6 +1245,7 @@ if (isTauri && !urlPanel) {
     void enableEdgeSnap().catch(() => {});
     void syncTagPrefs().catch(() => {});
     { const card = document.getElementById("playerCard"); if (card) enablePlayerDrag(card); }
+    void enableTaskbarButtons().catch(() => {});
     mainWin.onResized(async () => {
       try {
         const target = getTargetSize();

@@ -1130,6 +1130,13 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
 
   bindDOM();
 
+  // Windows taskbar thumbnail buttons (src/taskbar.ts) act like the player's own buttons.
+  busOn("melo:taskbar-command", (cmd: unknown) => {
+    if (cmd === "prev") prev();
+    else if (cmd === "next") next();
+    else if (cmd === "toggle") togglePlay();
+  });
+
   // Mouse wheel over the main player adjusts volume without requiring the
   // pointer to be directly over the slider.
   document.addEventListener("wheel", event => {
