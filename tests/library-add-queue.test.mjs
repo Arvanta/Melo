@@ -29,9 +29,11 @@ test("tooltip follows the target", () => {
   assert.match(lib, /\[data-add-track\]"\) as HTMLElement/);
 });
 
-test("Home: Recently played / Recently added queue the whole shelf, like Top tracks", () => {
+test("Home: Recently played / Recently added are track shelves that queue the whole shelf, like Top tracks", () => {
   const lib = readFileSync(new URL("../src/library.ts", import.meta.url), "utf8");
-  assert.match(lib, /playHomeTrackList\(data\.recentlyPlayedTracks\.map\(x => x\.track\), data\.recentlyPlayedTracks\.indexOf\(it\)\)/);
-  assert.match(lib, /data\.recentlyAdded\.filter\(g => g\.track\)/);
-  assert.doesNotMatch(lib, /queue only that one track/);
+  assert.match(lib, /playHomeTrackList\(list\.map\(x => x\.track\), list\.indexOf\(it\)\)/);
+  assert.match(lib, /homeRecentShelfHtml\(data\.recentlyAddedTracks \|\| \[\], "Recently added", "added"\)/);
+  const rs = readFileSync(new URL("../src-tauri/src/library_db.rs", import.meta.url), "utf8");
+  assert.match(rs, /fn home_added_tracks[\s\S]*ORDER BY added_at DESC,id DESC/);
+  assert.match(rs, /recently_added_tracks: Vec<HomeTrack>/);
 });

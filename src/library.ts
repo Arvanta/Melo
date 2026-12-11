@@ -2401,7 +2401,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
     longestDay: string; longestDaySeconds: number; streak: number;
   };
   type HomeData = {
-    recentlyPlayedTracks: HomeTrack[]; recentlyAdded: HomeGroup[]; topArtists: HomeGroup[]; topAlbums: HomeGroup[];
+    recentlyPlayedTracks: HomeTrack[]; recentlyAddedTracks: HomeTrack[]; topArtists: HomeGroup[]; topAlbums: HomeGroup[];
     totalSeconds: number; neverPlayed: number; forgotten: number; lastTrack: Track | null;
     topTracks: HomeTrack[]; repeatTracks: HomeTrack[]; decades: { decade: number; count: number }[];
     longCount: number;
@@ -2704,7 +2704,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
     return `<section class="home-section"><h2 class="home-h2">${esc(title)}</h2><div class="home-grid">${cards}</div></section>`;
   }
   /** Recently played: one card per TRACK (title + artist). Play queues only that track; the card opens its album. */
-  function homeRecentShelfHtml(items: HomeTrack[]): string {
+  function homeRecentShelfHtml(items: HomeTrack[], title = "Recently played", attr = "recent"): string {
     if (!items.length) return "";
     const cards = items.map((it, i) => {
       const t = normalizeTrack(it.track);
@@ -2712,13 +2712,13 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       const cover = cv
         ? `<div class="home-cover" style="background-image:url('${esc(cv)}');background-size:cover;background-position:center" data-artwork-id="${esc(t.id)}"></div>`
         : `<div class="home-cover" data-artwork-id="${esc(t.id)}">♪</div>`;
-      return `<div class="home-card" data-home-recent-open="${i}">
-      <div class="home-cover-wrap">${cover}<button type="button" class="home-cover-play" data-home-recent-play="${i}" title="Play ${esc(t.title)}" aria-label="Play ${esc(t.title)}">${iconPlay(13)}</button></div>
+      return `<div class="home-card" data-home-${attr}-open="${i}">
+      <div class="home-cover-wrap">${cover}<button type="button" class="home-cover-play" data-home-${attr}-play="${i}" title="Play ${esc(t.title)}" aria-label="Play ${esc(t.title)}">${iconPlay(13)}</button></div>
       <div class="home-card-title">${esc(t.title)}</div>
       <div class="home-card-sub">${esc(t.artist)}</div>
     </div>`;
     }).join("");
-    return `<section class="home-section"><h2 class="home-h2">Recently played</h2><div class="home-grid">${cards}</div></section>`;
+    return `<section class="home-section"><h2 class="home-h2">${esc(title)}</h2><div class="home-grid">${cards}</div></section>`;
   }
 
   // "Best of an artist": the chosen artist is remembered per Artist / Album Artist mode.
@@ -3020,7 +3020,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         <div class="home-ranges" role="tablist" aria-label="Period">${HOME_RANGES.map(r => `<button type="button" class="home-range${r.id === range ? " active" : ""}" data-home-range="${r.id}" role="tab" aria-selected="${r.id === range}">${esc(r.label)}</button>`).join("")}</div></div>
         <div class="home-stats-card" id="homeStatsBody"${homeStatsH ? ` style="min-height:${homeStatsH}px"` : ""}><div class="home-stats-empty">Loading…</div></div></section>`;
     out.recentlyPlayed = homeRecentShelfHtml(data.recentlyPlayedTracks);
-    out.recentlyAdded = homeShelfHtml("Recently added", data.recentlyAdded, "recentlyAdded");
+    out.recentlyAdded = homeRecentShelfHtml(data.recentlyAddedTracks || [], "Recently added", "added");
     out.ranks = (data.topArtists.length || data.topAlbums.length)
       ? `<div class="home-ranks">${homeRankHtml("Top artists", data.topArtists, "artist", true)}${homeRankHtml("Top albums", data.topAlbums, "topAlbums", false)}</div>` : "";
     const tracksHtml = homeTrackRankHtml("Top tracks", "by plays", data.topTracks, "top") + homeTrackRankHtml("Recently on repeat", "last 30 days", data.repeatTracks, "repeat");
@@ -3053,7 +3053,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       ${body}
     </div>`;
     const curLt = () => (data.lastTrack ? normalizeTrack(data.lastTrack) : null);
-    const lists: Record<string, HomeGroup[]> = { recentlyAdded: data.recentlyAdded, topAlbums: data.topAlbums, artist: data.topArtists, get bestAlbum() { return homeBestLast?.albums || []; } };
+    const lists: Record<string, HomeGroup[]> = { topAlbums: data.topAlbums, artist: data.topArtists, get bestAlbum() { return homeBestLast?.albums || []; } };
     const groupOf = (el: HTMLElement | null, attr: string): { kind: string; g: HomeGroup } | null => {
       const kind = el?.getAttribute(attr) || "";
       const g = lists[kind]?.[Number(el?.getAttribute("data-home-idx"))];
@@ -3098,22 +3098,24 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         }
         return;
       }
-      const recentPlay = target.closest<HTMLElement>("[data-home-recent-play]");
-      if (recentPlay) {
-        event.stopPropagation();
-        const it = data.recentlyPlayedTracks[Number(recentPlay.getAttribute("data-home-recent-play"))];
-        // Like Top tracks / Recently on repeat: the clicked track plays and the rest of the shelf follows it in the queue.
-        if (it) void playHomeTrackList(data.recentlyPlayedTracks.map(x => x.track), data.recentlyPlayedTracks.indexOf(it));
-        return;
-      }
-      const recentOpen = target.closest<HTMLElement>("[data-home-recent-open]");
-      if (recentOpen) {
-        const it = data.recentlyPlayedTracks[Number(recentOpen.getAttribute("data-home-recent-open"))];
-        if (!it) return;
-        const t = normalizeTrack(it.track);
-        if (t.album) openHomeGroup("album", { key: `${t.albumArtist || t.artist}\0${t.album}`, name: t.album, subtitle: t.albumArtist || t.artist, count: 0, plays: 0 });
-        else void playHomeTrackList([it.track], 0);
-        return;
+      for (const [attr, list] of [["recent", data.recentlyPlayedTracks], ["added", data.recentlyAddedTracks || []]] as const) {
+        const shelfPlay = target.closest<HTMLElement>(`[data-home-${attr}-play]`);
+        if (shelfPlay) {
+          event.stopPropagation();
+          const it = list[Number(shelfPlay.getAttribute(`data-home-${attr}-play`))];
+          // Like Top tracks / Recently on repeat: the clicked track plays and the rest of the shelf follows it in the queue.
+          if (it) void playHomeTrackList(list.map(x => x.track), list.indexOf(it));
+          return;
+        }
+        const shelfOpen = target.closest<HTMLElement>(`[data-home-${attr}-open]`);
+        if (shelfOpen) {
+          const it = list[Number(shelfOpen.getAttribute(`data-home-${attr}-open`))];
+          if (!it) return;
+          const t = normalizeTrack(it.track);
+          if (t.album) openHomeGroup("album", { key: `${t.albumArtist || t.artist}\0${t.album}`, name: t.album, subtitle: t.albumArtist || t.artist, count: 0, plays: 0 });
+          else void playHomeTrackList([it.track], 0);
+          return;
+        }
       }
       const bestBy = target.closest<HTMLElement>("[data-best-by]");
       if (bestBy) {
@@ -3148,13 +3150,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         event.stopPropagation();
         const hit = groupOf(playBtn, "data-home-play");
         if (!hit) return;
-        const k = playBtn.getAttribute("data-home-play");
-        // Recently added: the clicked track plays and the other tracks of the shelf follow it in the queue.
-        if (k === "recentlyAdded" && hit.g.track) {
-          const tracks = data.recentlyAdded.filter(g => g.track).map(g => g.track as Track);
-          void playHomeTrackList(tracks, Math.max(0, tracks.indexOf(hit.g.track as Track)));
-        }
-        else playHomeGroup(hit.kind, hit.g);
+        playHomeGroup(hit.kind, hit.g);
         return;
       }
       const trackPlay = target.closest<HTMLElement>("[data-home-trackplay]");

@@ -1963,7 +1963,8 @@ pub struct HomeGroup {
 pub struct HomeData {
     /// Recently played: one row per TRACK, newest counted listen first (same rule as play_count).
     recently_played_tracks: Vec<HomeTrack>,
-    recently_added: Vec<HomeGroup>,
+    /// Recently added: one row per TRACK, newest added first.
+    recently_added_tracks: Vec<HomeTrack>,
     top_artists: Vec<HomeGroup>,
     top_albums: Vec<HomeGroup>,
     total_seconds: f64,
@@ -2103,6 +2104,20 @@ fn home_recent_tracks(conn: &Connection, limit: i64) -> Result<Vec<HomeTrack>, S
     Ok(rows.filter_map(log_skipped).collect())
 }
 
+/// Recently added: the newest tracks themselves (not albums), newest first.
+fn home_added_tracks(conn: &Connection, limit: i64) -> Result<Vec<HomeTrack>, String> {
+    let sql = format!(
+        "{} WHERE library_owned=1 ORDER BY added_at DESC,id DESC LIMIT {}",
+        TRACK_SELECT,
+        limit.clamp(1, 30)
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| Ok(HomeTrack { track: row_track(r)?, plays: 0, seconds: 0.0 }))
+        .map_err(|e| e.to_string())?;
+    Ok(rows.filter_map(log_skipped).collect())
+}
+
 /// The most recently STARTED track (no 30 s rule): the "Continue listening" card.
 fn home_last_track(conn: &Connection) -> Result<Option<DbTrack>, String> {
     conn.query_row(
@@ -2142,7 +2157,7 @@ fn query_home(conn: &Connection, artist_kind: &str, limit: i64, rank_limit: i64,
     let repeat_limit = repeat_limit.clamp(1, 30);
     let artist_col = if artist_kind == "artists" { "artist" } else { "album_artist" };
     let recently_played_tracks = home_recent_tracks(conn, limit)?;
-    let recently_added = home_albums(conn, "", "MAX(added_at) DESC, album COLLATE NOCASE", "", limit, Some("t.added_at DESC"))?;
+    let recently_added_tracks = home_added_tracks(conn, limit)?;
     let top_albums = home_albums(conn, "", "SUM(play_count) DESC, album COLLATE NOCASE", " HAVING SUM(play_count)>0", rank_limit, None)?;
     let top_artists = home_artists(conn, artist_col, rank_limit)?;
     let total_seconds: f64 = conn
@@ -2196,7 +2211,7 @@ fn query_home(conn: &Connection, artist_kind: &str, limit: i64, rank_limit: i64,
     let long_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM tracks WHERE library_owned=1 AND duration>=?1", params![HOME_LONG_SECS], |r| r.get(0))
         .unwrap_or(0);
-    Ok(HomeData { recently_played_tracks, recently_added, top_artists, top_albums, total_seconds, never_played, forgotten, last_track, top_tracks, repeat_tracks, decades, long_count })
+    Ok(HomeData { recently_played_tracks, recently_added_tracks, top_artists, top_albums, total_seconds, never_played, forgotten, last_track, top_tracks, repeat_tracks, decades, long_count })
 }
 
 /// Runs on the blocking pool with its own read connection (like `library_groups`).

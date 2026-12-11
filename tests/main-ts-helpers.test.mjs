@@ -2608,7 +2608,7 @@ test("round 116b: Years tab, tab icons, last tab survives a restart", () => {
     assert.match(rs, /fn home_recent_tracks\(/);
     assert.match(rs, /WHERE l\.counted=1 AND t\.library_owned=1 GROUP BY t\.id ORDER BY MAX\(l\.started_at\) DESC/);
     assert.match(lib, /recentlyPlayedTracks: HomeTrack\[\]/);
-    assert.match(lib, /data-home-recent-play/);
+    assert.match(lib, /data-home-\$\{attr\}-play/);
   });
   test("round 117: Continue listening refreshes 3 s after a track change, live command registered", () => {
     assert.match(lib, /setTimeout\(\(\) => void refreshHomeLive\(\["resume"\]\), 3000\)/);
