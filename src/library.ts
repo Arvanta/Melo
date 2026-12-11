@@ -3102,7 +3102,8 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       if (recentPlay) {
         event.stopPropagation();
         const it = data.recentlyPlayedTracks[Number(recentPlay.getAttribute("data-home-recent-play"))];
-        if (it) void playHomeTrackList([it.track], 0);
+        // Like Top tracks / Recently on repeat: the clicked track plays and the rest of the shelf follows it in the queue.
+        if (it) void playHomeTrackList(data.recentlyPlayedTracks.map(x => x.track), data.recentlyPlayedTracks.indexOf(it));
         return;
       }
       const recentOpen = target.closest<HTMLElement>("[data-home-recent-open]");
@@ -3148,8 +3149,11 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         const hit = groupOf(playBtn, "data-home-play");
         if (!hit) return;
         const k = playBtn.getAttribute("data-home-play");
-        // Recently played / added: queue only that one track, not the whole album.
-        if (k === "recentlyAdded" && hit.g.track) void playHomeTrackList([hit.g.track], 0);
+        // Recently added: the clicked track plays and the other tracks of the shelf follow it in the queue.
+        if (k === "recentlyAdded" && hit.g.track) {
+          const tracks = data.recentlyAdded.filter(g => g.track).map(g => g.track as Track);
+          void playHomeTrackList(tracks, Math.max(0, tracks.indexOf(hit.g.track as Track)));
+        }
         else playHomeGroup(hit.kind, hit.g);
         return;
       }

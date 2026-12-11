@@ -658,16 +658,16 @@ app.innerHTML = `
             <div class="label">${t("settings.visualizer.effectsHeading")}</div>
           </div>
           ${vizSliderRow("sens", 25, 200, 5)}
-          ${vizSwitchRow("swVizPalette", "palette")}
-          ${vizSwitchRow("swVizSafe", "safe")}
+          ${vizSliderRow("fxstrength", 0, 100, 5)}
           ${vizSwitchRow("swVizAuto", "auto")}
           ${vizSliderRow("autosecs", 10, 300, 5)}
+          ${vizSwitchRow("swVizPalette", "palette")}
+          ${vizSwitchRow("swVizSafe", "safe")}
           ${vizSwitchRow("swVizVignette", "vignette")}
           ${vizSwitchRow("swVizGrain", "grain")}
           ${vizSwitchRow("swVizCycle", "cycle")}
           ${vizSwitchRow("swVizSymmetry", "symmetry")}
           ${vizSwitchRow("swVizChroma", "chroma")}
-          ${vizSliderRow("fxstrength", 0, 100, 5)}
           <div class="settings-row">
             <div><div class="label">${t("settings.visualizer.peak.label")}</div><div class="desc">${t("settings.visualizer.peak.desc")}</div></div>
             <div class="switch" id="swVizPeak"></div>

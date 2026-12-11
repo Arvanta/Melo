@@ -62,9 +62,9 @@ test("Smoothing and Motion are ONE slider (Liveliness); the separate Motion opti
   assert.match(viz, /motionScale\(tune\)/);
   assert.match(viz, /barFollowScale\(tune\)/);
 });
-test("Settings → Visualizer order: Liveliness, Sensitivity, new effects (…Chromatic aberration, strength), THEN the old on/off effects, then the mode list", () => {
+test("Settings → Visualizer order: Liveliness, Sensitivity, Effects strength, Auto + interval, then the other new effects (…Chromatic aberration), THEN the old on/off effects, then the mode list", () => {
   const tab = main.slice(main.indexOf("<!-- VISUALIZER TAB -->"), main.indexOf("<!-- SHORTCUTS TAB -->"));
-  const order = ["visualizer.smoothing.label", '"sens"', "swVizPalette", "swVizChroma", '"fxstrength"', "visualizer.peak.label", "visualizer.afterglow.label", "visualizer.bloom.label", "visualizer.mirror.label", "visualizer.pale.label", "visualizer.enabled.label"];
+  const order = ["visualizer.smoothing.label", '"sens"', '"fxstrength"', "swVizAuto", '"autosecs"', "swVizPalette", "swVizChroma", "visualizer.peak.label", "visualizer.afterglow.label", "visualizer.bloom.label", "visualizer.mirror.label", "visualizer.pale.label", "visualizer.enabled.label"];
   let at = -1;
   for (const k of order) { const i = tab.indexOf(k); assert.ok(i > at, `${k} comes after the previous item`); at = i; }
 });
