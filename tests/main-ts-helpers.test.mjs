@@ -2719,7 +2719,11 @@ test("round 136: updated skins carry the rating slot; default-skin stars sit 3px
     assert.match(html, /data-melo="rating"/, `${f} has a rating slot`);
     assert.doesNotMatch(html, /<\/html>\s*\S/, `${f} has nothing after </html>`);
   }
-  assert.match(readSrc("src/app.css"), /\.track-rating \{ position: relative; top: 3px; \}/, "default-skin stars painted 3px lower, layout unchanged");
+  assert.match(readSrc("src/app.css"), /\.track-rating \{ position: relative; top: 3px; \}/, "stars painted 3px lower, layout unchanged");
+  assert.match(readSrc("src/app.css"), /\.track-rating\.track-rating-default \{ top: 2px; \}/, "default skin: one pixel higher than the rest");
+  assert.match(readSrc("src/main.ts"), /class="track-rating track-rating-default" id="trackRating"/, "only the default markup carries the class");
+  assert.equal((readSrc("src/main.ts").match(/track-rating-default/g) || []).length, 1);
+  for (const f of fs.readdirSync(path.join(here, "..", "skins")).filter(n => n.endsWith(".html"))) assert.doesNotMatch(readSrc(`skins/${f}`), /track-rating-default/, `${f} is unaffected`);
 });
 
 test("round 137: cover shown after skin reset; dynamic theme follows the full artwork", () => {
@@ -2732,4 +2736,21 @@ test("round 137: cover shown after skin reset; dynamic theme follows the full ar
   assert.match(cover, /img\.onerror = \(\) => \{ dominantColorCache\.delete\(coverSrc\); resolve\(null\); \};/, "failed reads are not cached");
   assert.match(cover, /perfNote\(`dynamic theme:/, "tint outcome logged to melo-perf.log");
   assert.match(readSrc("skins/Mochi.html"), /margin: 0 0 3px 22px;/, "Mochi updated");
+});
+
+
+test("sixteen new bundled skins are embedded, seeded and synced", () => {
+  const main = readSrc("src-tauri/src/main.rs");
+  const names = ["Airmail","Carnival","Daisy","Fluent Spectrum","Fluent Tiles Spectrum","Fluent Tiles","Fluent","Horizon","Mixtape","Moonrise","Nimbus","Nugget","Pocket Arcade","ToyPiano","jingle","snailpace"];
+  assert.equal(names.length, 16);
+  for (const n of names) {
+    const f = `${n}.html`;
+    const k = n.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+    assert.ok(main.includes(`const DEFAULT_SKIN_${k}: &str = include_str!("../../skins/${f}");`), f);
+    assert.equal((main.match(new RegExp(`\\("${f.replace(".", "\\.")}", DEFAULT_SKIN_${k}\\),`, "g")) || []).length, 2, `${f} in BUNDLED_SKINS and the first-run list`);
+    const html = readSrc(`skins/${f}`);
+    assert.match(html, /data-melo="seek"|id="seek"/, `${f} has a seek control`);
+    assert.match(html, /data-melo="rating"/, `${f} has a rating slot`);
+    assert.doesNotMatch(html, /https?:\/\/(?!www\.w3\.org)/, `${f} loads nothing from the network`);
+  }
 });

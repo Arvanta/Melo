@@ -11,9 +11,12 @@ test("taskbar thumbnail buttons are wired from the player to Rust and back", () 
   assert.match(rs, /^\s*install_thumb_bar,/m);
   assert.match(rs, /^\s*set_thumb_bar_playing,/m);
   assert.match(read("src-tauri/Cargo.toml"), /"Win32_System_Com"/);
+  assert.match(read("src-tauri/Cargo.toml"), /"Win32_System_Registry"/);
   const tb = read("src-tauri/src/thumb_bar.rs");
   assert.match(tb, /"taskbar-command"/);
   assert.match(tb, /TaskbarButtonCreated/);
+  assert.match(tb, /SystemUsesLightTheme/, "glyph colour follows the Windows theme");
+  assert.match(tb, /WM_THEMECHANGED/);
   assert.match(tb, /#\[cfg\(windows\)\]\s*pub mod win/);
   const ts = read("src/taskbar.ts");
   assert.match(ts, /install_thumb_bar/);

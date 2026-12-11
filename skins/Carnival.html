@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Melo — Carnival</title>
+<style>
+  /* ------------------------------------------------------------------
+     CARNIVAL — a fairground stall for your music.
+     A striped awning with a scalloped edge, a ring of marquee bulbs that
+     softly breathe around the card while music plays, a prize-rosette cover that
+     spins, a ribbon banner for the title, candy arcade buttons — and the
+     seek bar is a string of bunting: the flags light up as the song goes.
+     HTML/CSS only (skins run no scripts).
+     ------------------------------------------------------------------ */
+  :root,
+  :root[data-theme="light"],
+  [data-theme="light"] {
+    --cn-ray1: #ffd23f;
+    --cn-ray2: #ffcc38;
+    --cn-board: #fffaf0;
+    --cn-board2: #fff0d6;
+    --cn-ink: #2b1b4d;
+    --cn-edge: #2b1b4d;
+    --cn-fill: color-mix(in srgb, var(--cn-yellow) 85%, #fff);
+    --cn-string: #2b1b4d;
+    --cn-soft: #5d4a82;
+    --cn-mute: #9a8bbd;
+    --cn-line: rgba(43, 27, 77, .16);
+    --cn-wash: rgba(43, 27, 77, .08);
+    --cn-red: #ff4f5e;
+    --cn-blue: #2f86ff;
+    --cn-green: #1fc79a;
+    --cn-purple: #8d5cf6;
+    --cn-yellow: #ffc933;
+    --cn-pink: #ff7ab8;
+    --cn-bulb-a: #fff3a8;
+    --cn-bulb-b: #ff8a5c;
+    --accent: #ff4f5e;
+    --accent-hover: #ff3a4b;
+    --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+    --visualizer: #ff4f5e;
+    --track-bg: rgba(43, 27, 77, .14);
+    --cn-shadow: 0 24px 46px -16px rgba(120, 60, 0, .55);
+  }
+  :root[data-theme="dark"],
+  [data-theme="dark"] {
+    /* the fair after dark */
+    --cn-ray1: #1b1650;
+    --cn-ray2: #15103f;
+    --cn-board: #231d5c;
+    --cn-board2: #1b1650;
+    --cn-ink: #fff4dd;
+    --cn-edge: #0a0628;
+    --cn-fill: #4a3fb5;
+    --cn-string: #8a7fc0;
+    --cn-soft: #cfc3ee;
+    --cn-mute: #8a7fc0;
+    --cn-line: rgba(255, 244, 221, .17);
+    --cn-wash: rgba(255, 244, 221, .09);
+    --cn-red: #ff5f6e;
+    --cn-blue: #4b9aff;
+    --cn-green: #2ed3a7;
+    --cn-purple: #a47cff;
+    --cn-yellow: #ffd34d;
+    --cn-pink: #ff8cc3;
+    --cn-bulb-a: #fff0a0;
+    --cn-bulb-b: #ff9d6a;
+    --accent: #ff6b7a;
+    --accent-hover: #ff8590;
+    --accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 50%, transparent);
+    --visualizer: #ff8590;
+    --track-bg: rgba(255, 244, 221, .16);
+    --cn-shadow: 0 24px 46px -16px rgba(0, 0, 0, .8);
+  }
+
+  * { box-sizing: border-box; }
+
+  /* preview backdrop (only when the file is opened outside the app) */
+  body:not(.tauri-main):has(#melo-player) {
+    min-height: 100vh; margin: 0; padding: 24px;
+    display: grid; place-items: center; overflow: hidden;
+    background: #2b1b4d; color: var(--cn-ink);
+    font-family: "Segoe UI Variable Display", "Segoe UI", "Trebuchet MS", system-ui, sans-serif;
+  }
+
+  /* ---------------- the stall ---------------- */
+  #melo-player,
+  body.tauri-main .player-card,
+  body.custom-skin-active .player-card {
+    width: 400px; height: 540px; min-width: 400px; min-height: 540px;
+    margin: 0; padding: 16px 28px 26px;
+    position: relative; overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 54px 138px minmax(0, 1fr) 28px 32px 60px 28px;
+    row-gap: 4px;
+    border-radius: 38px;
+    color: var(--cn-ink);
+    /* sunburst rays behind the board */
+    background:
+      repeating-conic-gradient(from 0deg at 50% 38%, var(--cn-ray1) 0 7.5deg, var(--cn-ray2) 7.5deg 15deg);
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--cn-edge) 40%, transparent), var(--cn-shadow);
+    font-family: "Segoe UI Variable Display", "Segoe UI", "Trebuchet MS", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  body.tauri-main .player-card {
+    width: 100% !important; height: 100vh !important;
+    min-height: 0 !important; max-height: 100vh !important;
+    border-radius: 38px !important;
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--cn-edge) 40%, transparent) !important;
+  }
+  /* the white board all content sits on */
+  .cn-board {
+    position: absolute; z-index: 0; left: 16px; right: 16px; top: 16px; bottom: 16px; border-radius: 28px;
+    background: linear-gradient(180deg, var(--cn-board) 0%, var(--cn-board2) 100%);
+    box-shadow: 0 0 0 3px var(--cn-edge), 0 6px 0 3px color-mix(in srgb, var(--cn-edge) 55%, transparent);
+  }
+  /* marquee bulbs: a dotted ring that blinks while playing */
+  .cn-bulbs {
+    position: absolute; z-index: 1; inset: 5px; border-radius: 34px; pointer-events: none;
+    border: 6px dotted color-mix(in srgb, var(--cn-bulb-a) 82%, var(--cn-bulb-b));
+    filter: drop-shadow(0 0 2px var(--cn-bulb-a)); opacity: .8;
+  }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .cn-bulbs,
+  .player-card:has([data-melo="pause-icon"][style*="block"]) .cn-bulbs { animation: cn-chase 3s ease-in-out infinite alternate; }
+
+  .cn-drag { position: absolute; top: 0; left: 0; right: 0; height: 60px; z-index: 0; -webkit-app-region: drag; }
+  .cn-bar button, .cn-bar .cn-menu, .cn-viz, .cn-lyric, .cn-panel,
+  .cn-seek input, .cn-ctl button, .cn-foot button, .cn-foot input, .cn-vol-ico { -webkit-app-region: no-drag; }
+  button:focus-visible, [data-melo]:focus-visible { outline: 3px solid var(--cn-blue); outline-offset: 2px; }
+
+  /* ---------------- awning + window buttons ---------------- */
+  .cn-awning {
+    position: absolute; z-index: 2; left: 16px; right: 16px; top: 16px; height: 56px; pointer-events: none;
+    border-radius: 28px 28px 0 0;
+    background: repeating-linear-gradient(90deg, var(--cn-red) 0 24px, #fffaf0 24px 48px);
+    -webkit-mask: linear-gradient(#000, #000) 0 0 / 100% calc(100% - 12px) no-repeat, radial-gradient(circle 12px at 50% 0, #000 98%, transparent) 0 100% / 24px 12px repeat-x;
+            mask: linear-gradient(#000, #000) 0 0 / 100% calc(100% - 12px) no-repeat, radial-gradient(circle 12px at 50% 0, #000 98%, transparent) 0 100% / 24px 12px repeat-x;
+  }
+  .cn-awning::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255,255,255,.28), rgba(255,255,255,0) 45%, rgba(0,0,0,.14)); }
+  .cn-bar { position: relative; z-index: 6; display: flex; align-items: center; gap: 3px; padding: 4px 4px 0 2px; min-width: 0; }
+  .cn-menu { position: relative; display: flex; align-items: center; margin-right: auto; }
+  .cn-brand {
+    display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px 0 8px; border-radius: 999px; cursor: default;
+    font: 900 12px/1 "Segoe UI Black", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--cn-edge); background: var(--cn-yellow); box-shadow: 0 0 0 2.5px var(--cn-edge), 0 3px 0 2.5px var(--cn-edge);
+  }
+  .cn-brand svg { width: 13px; height: 13px; }
+  .cn-pop {
+    position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; display: none; flex-direction: column; gap: 2px;
+    min-width: 160px; padding: 6px; margin-top: 0; border-radius: 18px;
+    background: var(--cn-board); box-shadow: 0 0 0 2.5px var(--cn-edge), 0 5px 0 2.5px color-mix(in srgb, var(--cn-edge) 60%, transparent);
+  }
+  /* an invisible bridge keeps the hover alive between the brand pill and the list */
+  .cn-pop::before { content: ""; position: absolute; left: 0; right: 0; top: -12px; height: 12px; }
+  .cn-menu:hover .cn-pop, .cn-menu:has(:focus-visible) .cn-pop { display: flex; animation: cn-pop .2s cubic-bezier(.3, 1.6, .5, 1); }
+  .cn-bar .cn-pop button {
+    display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: auto; height: 30px; padding: 0 11px;
+    border-radius: 12px; color: var(--cn-ink); background: transparent; box-shadow: none;
+    font: 800 11.5px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  }
+  .cn-bar .cn-pop button:hover { background: var(--cn-wash); transform: none; }
+  .cn-pop svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--cn-soft); }
+  .cn-bar button {
+    width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; flex-shrink: 0;
+    display: grid; place-items: center; cursor: pointer; color: var(--cn-ink); background: #fffaf0;
+    box-shadow: 0 0 0 2px var(--cn-edge), 0 2px 0 2px var(--cn-edge);
+    transition: transform .14s cubic-bezier(.3, 1.8, .5, 1), background .15s ease;
+  }
+  :root[data-theme="dark"] .cn-bar button:not(.close) { background: #3a3290; color: #fff4dd; }
+  .cn-bar button:hover { transform: translateY(-2px) rotate(-6deg); background: var(--cn-yellow); color: var(--cn-edge); }
+  .cn-bar button:active { transform: translateY(2px) scale(.92); box-shadow: 0 0 0 2px var(--cn-edge); }
+  .cn-bar svg { width: 13px; height: 13px; }
+  .cn-bar button.close { background: var(--cn-red); color: #fff; }
+  .cn-bar button.close:hover { background: var(--cn-pink); color: var(--cn-edge); }
+
+  /* ---------------- hero: spinning rosette ---------------- */
+  .cn-hero { position: relative; z-index: 1; display: grid; place-items: center; min-height: 0; margin-top: 6px; }
+  .cn-rosette { position: relative; width: 136px; height: 136px; }
+  .cn-burst {
+    position: absolute; inset: 0; background: conic-gradient(from 0deg, var(--cn-yellow), var(--cn-pink), var(--cn-blue), var(--cn-green), var(--cn-yellow));
+    clip-path: polygon(50.0% 0.0%, 58.0% 9.8%, 69.1% 3.8%, 72.8% 15.9%, 85.4% 14.6%, 84.1% 27.2%, 96.2% 30.9%, 90.2% 42.0%, 100.0% 50.0%, 90.2% 58.0%, 96.2% 69.1%, 84.1% 72.8%, 85.4% 85.4%, 72.8% 84.1%, 69.1% 96.2%, 58.0% 90.2%, 50.0% 100.0%, 42.0% 90.2%, 30.9% 96.2%, 27.2% 84.1%, 14.6% 85.4%, 15.9% 72.8%, 3.8% 69.1%, 9.8% 58.0%, 0.0% 50.0%, 9.8% 42.0%, 3.8% 30.9%, 15.9% 27.2%, 14.6% 14.6%, 27.2% 15.9%, 30.9% 3.8%, 42.0% 9.8%);
+    filter: drop-shadow(0 3px 0 var(--cn-edge));
+  }
+  .cn-burst-wrap { position: absolute; inset: 0; filter: drop-shadow(0 0 0 var(--cn-edge)); animation: cn-spin 24s linear infinite; animation-play-state: paused; }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .cn-burst-wrap,
+  .player-card:has([data-melo="pause-icon"][style*="block"]) .cn-burst-wrap { animation-play-state: running; }
+  .cn-pic {
+    position: absolute; left: 16px; top: 16px; right: 16px; bottom: 16px; overflow: hidden; border-radius: 50%;
+    background: var(--cn-board);
+    box-shadow: 0 0 0 4px var(--cn-edge), 0 0 0 7px var(--cn-board), 0 0 0 10px var(--cn-edge);
+  }
+  .cn-pic img { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cn-face { position: absolute; inset: 0; z-index: 1; display: grid !important; place-items: center; background: radial-gradient(circle at 34% 28%, #fff, color-mix(in srgb, var(--cn-yellow) 55%, var(--cn-board)) 80%); }
+  .cn-face svg { width: 66%; height: auto; }
+  /* the rosette's ribbon tails */
+  .cn-tails { position: absolute; z-index: -1; left: 50%; bottom: -16px; width: 56px; height: 34px; margin-left: -28px; }
+  .cn-tails i { position: absolute; top: 0; width: 22px; height: 34px; background: var(--cn-red); box-shadow: 0 0 0 2.5px var(--cn-edge); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); }
+  .cn-tails i:first-child { left: 4px; transform: rotate(8deg); background: var(--cn-blue); }
+  .cn-tails i:last-child { right: 4px; transform: rotate(-8deg); }
+  /* confetti */
+  .cn-confetti { position: absolute; inset: -4px -10px; pointer-events: none; z-index: 3; }
+  .cn-confetti i { position: absolute; width: 9px; height: 9px; opacity: 0; }
+  .cn-confetti .c1 { left: 2px; top: 12px; background: var(--cn-pink); border-radius: 50%; }
+  .cn-confetti .c2 { right: 0; top: 30px; background: var(--cn-green); transform: rotate(30deg); }
+  .cn-confetti .c3 { left: 8px; bottom: 30px; background: var(--cn-blue); clip-path: polygon(50% 0, 100% 100%, 0 100%); width: 11px; height: 11px; }
+  .cn-confetti .c4 { right: 6px; bottom: 22px; background: var(--cn-purple); border-radius: 50%; width: 7px; height: 7px; }
+  .cn-confetti .c5 { left: 50%; top: -6px; background: var(--cn-red); transform: rotate(20deg); width: 8px; height: 8px; }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .cn-confetti i,
+  .player-card:has([data-melo="pause-icon"][style*="block"]) .cn-confetti i { animation: cn-pop-conf 2.4s ease-out infinite; }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .cn-confetti .c2, .player-card:has([data-melo="pause-icon"][style*="block"]) .cn-confetti .c2 { animation-delay: .5s; }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .cn-confetti .c3, .player-card:has([data-melo="pause-icon"][style*="block"]) .cn-confetti .c3 { animation-delay: 1s; }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .cn-confetti .c4, .player-card:has([data-melo="pause-icon"][style*="block"]) .cn-confetti .c4 { animation-delay: 1.5s; }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .cn-confetti .c5, .player-card:has([data-melo="pause-icon"][style*="block"]) .cn-confetti .c5 { animation-delay: 1.9s; }
+
+  /* ---------------- text: ribbon banner + tag ---------------- */
+  .cn-text { position: relative; z-index: 1; min-height: 0; align-self: center; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+  .cn-title, .cn-artist, .cn-album { max-width: 100%; unicode-bidi: plaintext; text-align: center; }
+  .cn-title {
+    padding: 5px 26px 6px; color: #fff;
+    font: 900 18px/1.2 "Segoe UI Black", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: .01em;
+    background: var(--cn-red);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 50%, 100% 100%, 0 100%, 12px 50%);
+    text-shadow: 0 2px 0 rgba(0, 0, 0, .25);
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+  }
+  .cn-artist {
+    padding: 1px 12px 2px; border-radius: 999px; transform: rotate(-1.5deg);
+    font-size: 12.5px; font-weight: 800; color: var(--cn-edge); background: var(--cn-yellow);
+    box-shadow: 0 0 0 2px var(--cn-edge); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .cn-album { font-size: 11px; font-weight: 700; font-style: italic; color: var(--cn-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cn-album:empty { display: none; }
+  .cn-rate { display: flex; align-items: center; justify-content: center; gap: 1px; height: 20px; min-width: 0; min-height: 0;top: -2px; }
+  .cn-rate[hidden], .cn-rate:empty { display: none !important; }
+  .cn-rate {
+    /* chubby, round-tipped star drawn as a mask (no sharp points) */
+    --cn-star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3.4l2.65 5.37 5.92.86-4.29 4.18 1.01 5.9L12 16.92l-5.29 2.79 1.01-5.9L3.43 9.63l5.92-.86z' fill='%23000' stroke='%23000' stroke-width='3.6' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E");
+    gap: 2px;
+  }
+  .cn-rate .rate-star {
+    position: relative; width: 21px; height: 19px; padding: 0; margin: 0; border: 0; background: none; cursor: pointer;
+    display: grid; place-items: center; font-size: 0; line-height: 0;
+    color: color-mix(in srgb, var(--cn-board) 55%, var(--cn-mute));
+    transition: color .12s ease, transform .16s cubic-bezier(.3, 1.9, .5, 1);
+  }
+  .cn-rate .rate-star::before,
+  .cn-rate .rate-star::after {
+    content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+    -webkit-mask: var(--cn-star) center / contain no-repeat; mask: var(--cn-star) center / contain no-repeat;
+  }
+  .cn-rate .rate-star::before { width: 20px; height: 19px; background: var(--cn-edge); }
+  .cn-rate .rate-star::after {
+    width: 15px; height: 14px;
+    background: radial-gradient(circle 2.6px at 36% 32%, rgba(255, 255, 255, .9) 98%, transparent), currentColor;
+  }
+  .cn-rate .rate-star:hover { transform: scale(1.22) rotate(-10deg); }
+  .cn-rate .rate-star.on { color: var(--cn-yellow); }
+  .cn-rate .rate-star.pv-add { color: color-mix(in srgb, var(--cn-yellow) 60%, var(--cn-board)); transform: scale(1.08); }
+  .cn-rate .rate-star.pv-remove { opacity: .45; }
+  .cn-rate .rate-star:focus-visible { outline: 2.5px solid var(--cn-blue); outline-offset: 1px; border-radius: 6px; }
+  .cn-tags { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; max-width: 100%; font-size: 10px; font-weight: 800; letter-spacing: .04em; color: var(--cn-mute); }
+  .cn-tags > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cn-chip { flex-shrink: 0; padding: 0 8px; border-radius: 6px; color: #fff; background: var(--cn-blue); box-shadow: 0 0 0 2px var(--cn-edge); font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+  .cn-chip:empty { display: none; }
+
+  /* ---------------- visualizer strip, lyric as a pennant ---------------- */
+  .cn-vizrow { position: relative; z-index: 1; min-width: 0; }
+  .cn-viz { position: absolute; inset: 0; cursor: pointer; border-radius: 12px; overflow: hidden; }
+  .cn-viz canvas { width: 100% !important; height: 100% !important; display: block; }
+  .cn-lyric {
+    display: none; position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; min-height: 28px;
+    padding: 4px 30px; cursor: pointer; text-align: center; unicode-bidi: plaintext;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 12.5px; font-weight: 800; line-height: 20px; color: var(--cn-ink);
+    border-radius: 14px;
+    background: linear-gradient(to right,
+      var(--cn-fill) calc(var(--melo-lyric-progress, 0) * 100%),
+      var(--cn-board) calc(var(--melo-lyric-progress, 0) * 100%));
+    box-shadow: 0 0 0 2.5px var(--cn-edge), 0 3px 0 2.5px var(--cn-edge);
+  }
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .cn-lyric { display: block; }
+  .cn-lyric.melo-lyric-empty, .cn-lyric:empty { display: none !important; }
+  .cn-lyric.melo-lyric-tick { animation: cn-pop .34s cubic-bezier(.3, 1.7, .5, 1) both; }
+  html.melo-show-playlist .cn-lyric, html.melo-show-lyrics .cn-lyric { display: none !important; }
+  html.melo-show-playlist .cn-viz, html.melo-show-lyrics .cn-viz { visibility: hidden; }
+  /* a showing lyric line covers the strip, so the visualizer is switched off (skins/README.md §5.5) */
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .cn-vizrow:has(.cn-lyric:not(.melo-lyric-empty):not(:empty)) .cn-viz { display: none; }
+  .cn-lyric {
+    --melo-lyric-nav-size: 19px;
+    --melo-lyric-nav-inset: 4px;
+    --melo-lyric-nav-bg: var(--cn-board);
+    --melo-lyric-nav-bg-hover: var(--cn-pink);
+  }
+  .melo-lyric-nav-btn { color: var(--cn-ink) !important; border-radius: 50%; box-shadow: 0 0 0 2px var(--cn-edge); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .melo-lyric-nav-btn:disabled { opacity: .3; }
+
+  /* ---------------- seek: a string of bunting ---------------- */
+  .cn-seek { position: relative; z-index: 1; display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+  .cn-time { font-size: 10.5px; font-weight: 900; color: var(--cn-soft); font-variant-numeric: tabular-nums; }
+  .cn-time.end { text-align: right; }
+  .cn-range { -webkit-appearance: none; appearance: none; outline: none; cursor: pointer; width: 100%; min-width: 0; margin: 0; background: transparent; }
+  .cn-range.is-seek { height: 32px; }
+  .cn-range.is-vol { height: 18px; }
+  .cn-range.is-seek::-webkit-slider-runnable-track {
+    height: 30px;
+    background:
+      /* unplayed flags are washed out under a veil the colour of the board */
+      linear-gradient(to right, transparent var(--progress, 0%), color-mix(in srgb, var(--cn-board) 82%, transparent) var(--progress, 0%)),
+      conic-gradient(from 333deg at 12.5% 25px, var(--cn-red) 0 54deg, transparent 0) 0 3px / 112px 28px round no-repeat,
+      conic-gradient(from 333deg at 37.5% 25px, var(--cn-blue) 0 54deg, transparent 0) 0 3px / 112px 28px round no-repeat,
+      conic-gradient(from 333deg at 62.5% 25px, var(--cn-green) 0 54deg, transparent 0) 0 3px / 112px 28px round no-repeat,
+      conic-gradient(from 333deg at 87.5% 25px, var(--cn-yellow) 0 54deg, transparent 0) 0 3px / 112px 28px round no-repeat,
+      linear-gradient(var(--cn-string), var(--cn-string)) 0 2px / 100% 2.5px no-repeat;
+  }
+  .cn-range.is-seek::-moz-range-track {
+    height: 30px;
+    background:
+      linear-gradient(to right, transparent var(--progress, 0%), color-mix(in srgb, var(--cn-board) 82%, transparent) var(--progress, 0%)),
+      conic-gradient(from 333deg at 12.5% 25px, var(--cn-red) 0 54deg, transparent 0) 0 3px / 112px 28px round no-repeat,
+      conic-gradient(from 333deg at 37.5% 25px, var(--cn-blue) 0 54deg, transparent 0) 0 3px / 112px 28px round no-repeat,
+      conic-gradient(from 333deg at 62.5% 25px, var(--cn-green) 0 54deg, transparent 0) 0 3px / 112px 28px round no-repeat,
+      conic-gradient(from 333deg at 87.5% 25px, var(--cn-yellow) 0 54deg, transparent 0) 0 3px / 112px 28px round no-repeat,
+      linear-gradient(var(--cn-string), var(--cn-string)) 0 2px / 100% 2.5px no-repeat;
+  }
+  /* no visible thumb: the flags themselves show the position (the input still takes clicks and drags) */
+  .cn-range.is-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 2px; height: 30px; margin-top: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .cn-range.is-seek::-moz-range-thumb { width: 2px; height: 30px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  /* Waveform seek bar (optional: Settings → Waveform seek bar; see skins/README.md §5.7b). */
+  [data-melo="waveform"] {
+    --melo-wave-played: var(--cn-red);
+    --melo-wave-rest: color-mix(in srgb, var(--cn-ink) 24%, transparent);
+    display: none; position: relative; flex: 1 1 0; min-width: 0; width: 100%; height: 26px;
+    align-self: center; cursor: pointer; touch-action: none; -webkit-app-region: no-drag;
+  }
+  html.melo-wave-on [data-melo="waveform"] { display: block; }
+  html.melo-wave-on #seekBar,
+  html.melo-wave-on [data-melo="seek"] { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; pointer-events: none !important; }
+
+  /* ---------------- transport: arcade candy buttons ---------------- */
+  .cn-ctl { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 9px; }
+  .cn-btn {
+    position: relative; flex-shrink: 0; width: 40px; height: 40px; padding: 0; margin-bottom: 5px;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    color: #fff; border: 0; border-radius: 14px; background: var(--c, var(--cn-blue));
+    box-shadow: 0 0 0 2.5px var(--cn-edge), 0 5px 0 2.5px var(--cn-edge), inset 0 -4px 0 rgba(0, 0, 0, .18), inset 0 3px 0 rgba(255, 255, 255, .38);
+    transition: transform .1s ease, box-shadow .1s ease;
+  }
+  .cn-btn:hover { transform: translateY(-2px); }
+  .cn-btn:active { transform: translateY(5px); box-shadow: 0 0 0 2.5px var(--cn-edge), 0 0 0 2.5px var(--cn-edge), inset 0 -2px 0 rgba(0, 0, 0, .18), inset 0 2px 0 rgba(255, 255, 255, .38); }
+  .cn-btn svg { width: 16px; height: 16px; filter: drop-shadow(0 1.5px 0 rgba(0, 0, 0, .25)); }
+  .cn-btn.small { width: 32px; height: 32px; border-radius: 11px; }
+  .cn-btn.small svg { width: 13px; height: 13px; }
+  .cn-btn.active { background: var(--cn-green); }
+  .cn-play { --c: var(--accent); width: 58px; height: 52px; border-radius: 18px; margin-bottom: 5px; }
+  .cn-play svg { width: 24px; height: 24px; }
+  .cn-ctl > :nth-child(1) { --c: var(--cn-yellow); color: var(--cn-edge); }
+  .cn-ctl > :nth-child(2) { --c: var(--cn-blue); }
+  .cn-ctl > :nth-child(4) { --c: var(--cn-purple); }
+  .cn-ctl > :nth-child(5) { --c: var(--cn-green); }
+  .cn-ctl > :nth-child(6) { --c: var(--cn-yellow); color: var(--cn-edge); }
+
+  /* ---------------- footer ---------------- */
+  .cn-foot { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .cn-vol-ico { width: 26px; height: 26px; border-radius: 50%; cursor: pointer; flex-shrink: 0; display: grid; place-items: center; color: var(--cn-soft); transition: background .15s ease, color .15s ease, opacity .15s ease; }
+  .cn-vol-ico:hover { color: var(--cn-ink); background: var(--cn-wash); }
+  .cn-vol-ico.muted { opacity: .45; }
+  .cn-vol-ico svg { width: 15px; height: 15px; }
+  .cn-foot .cn-range.is-vol { flex: 1 1 auto; width: auto; }
+  .cn-range.is-vol::-webkit-slider-runnable-track { height: 8px; border-radius: 999px; background: linear-gradient(to right, var(--cn-green) var(--vol, 60%), var(--track-bg) var(--vol, 60%)); box-shadow: 0 0 0 2px var(--cn-edge); }
+  .cn-range.is-vol::-moz-range-track { height: 8px; border-radius: 999px; background: linear-gradient(to right, var(--cn-green) var(--vol, 60%), var(--track-bg) var(--vol, 60%)); box-shadow: 0 0 0 2px var(--cn-edge); }
+  .cn-range.is-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -4px; border-radius: 50%; border: 0; background: var(--cn-yellow); box-shadow: 0 0 0 2.5px var(--cn-edge); }
+  .cn-range.is-vol::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; border: 0; background: var(--cn-yellow); box-shadow: 0 0 0 2.5px var(--cn-edge); }
+  .cn-pct { flex: 0 0 30px; text-align: right; font-size: 10.5px; font-weight: 900; color: var(--cn-soft); font-variant-numeric: tabular-nums; }
+  .cn-tab {
+    flex-shrink: 0; height: 26px; padding: 0 11px; border: 0; border-radius: 999px; cursor: pointer;
+    color: var(--cn-ink); background: var(--cn-board); box-shadow: 0 0 0 2.5px var(--cn-edge), 0 3px 0 2.5px var(--cn-edge);
+    font: 900 10px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase;
+    transition: transform .1s ease, box-shadow .1s ease, background .15s ease;
+  }
+  :root[data-theme="dark"] .cn-tab { background: #3a3290; color: #fff4dd; }
+  .cn-tab:hover { transform: translateY(-1px); }
+  .cn-tab:active { transform: translateY(3px); box-shadow: 0 0 0 2.5px var(--cn-edge); }
+  html.melo-show-playlist [data-melo="toggle-embedded-playlist"],
+  html.melo-show-lyrics [data-melo="toggle-embedded-lyrics"] { background: var(--cn-yellow) !important; color: var(--cn-edge) !important; }
+
+  /* ---------------- queue / lyrics: a poster pinned on the board ---------------- */
+  .cn-panel {
+    display: none; position: absolute; left: 30px; right: 30px; top: 78px; bottom: 160px; z-index: 8;
+    border-radius: 20px; overflow: hidden;
+    background: var(--cn-board);
+    box-shadow: 0 0 0 3px var(--cn-edge), 0 6px 0 3px color-mix(in srgb, var(--cn-edge) 55%, transparent);
+  }
+  html.melo-show-playlist .cn-panel, html.melo-show-lyrics .cn-panel { display: block; animation: cn-pop .24s cubic-bezier(.3, 1.6, .5, 1); }
+  .cn-embed { position: absolute; inset: 0; overflow: auto; padding: 8px 8px; display: none !important; font-size: 12px; }
+  html.melo-show-playlist [data-melo="embedded-playlist"],
+  html.melo-show-lyrics [data-melo="embedded-lyrics"] { display: block !important; }
+  html.melo-show-lyrics [data-melo="embedded-playlist"] { display: none !important; }
+  .cn-embed .embedded-playlist, .cn-embed .embedded-lyrics { height: 100% !important; min-height: 100%; }
+  .cn-embed .embedded-playlist-row { border-radius: 12px; padding: 3px 10px; gap: 8px; color: var(--cn-ink); font-weight: 700; }
+  .cn-embed .embedded-playlist-row:hover { background: var(--cn-wash); }
+  .cn-embed .embedded-playlist-row.active { background: var(--cn-yellow); box-shadow: 0 0 0 2px var(--cn-edge); color: var(--cn-edge); }
+  .cn-embed .embedded-playlist-row.active .t-title { color: var(--cn-edge); font-weight: 900; }
+  .cn-embed .embedded-playlist-mini .t-title { color: var(--cn-ink); }
+  .cn-embed .track-cover-mini { border-radius: 8px; }
+  .cn-embed .embedded-playlist-empty { color: var(--cn-mute); padding: 24px 8px; text-align: center; font-weight: 700; }
+  .cn-embed .embedded-lyrics-title { display: none; }
+  .cn-embed .lyric-line { font-size: 13px; font-weight: 800; line-height: 1.55; padding: 3px 10px; border-radius: 12px; color: var(--cn-mute); transform: none !important; text-shadow: none; unicode-bidi: plaintext; text-align: center; }
+  .cn-embed .lyric-line:hover { color: var(--cn-soft); background: var(--cn-wash); }
+  .cn-embed .lyric-line.passed { color: var(--cn-soft); opacity: .6; }
+  .cn-embed .lyric-line.active { font-size: 15px; font-weight: 900; color: #fff; background: var(--cn-red); box-shadow: 0 0 0 2px var(--cn-edge); }
+  .cn-embed .embedded-lyrics:empty::after { content: "No synced lyrics for this track"; display: block; padding: 24px 8px; text-align: center; font-size: 11.5px; font-weight: 800; color: var(--cn-mute); }
+  .cn-embed, .cn-embed .embedded-playlist, .cn-embed .embedded-lyrics { scrollbar-width: thin; scrollbar-color: var(--cn-red) transparent; }
+  .cn-embed::-webkit-scrollbar, .cn-embed .embedded-playlist::-webkit-scrollbar, .cn-embed .embedded-lyrics::-webkit-scrollbar { width: 6px; }
+  .cn-embed::-webkit-scrollbar-track, .cn-embed .embedded-playlist::-webkit-scrollbar-track, .cn-embed .embedded-lyrics::-webkit-scrollbar-track { background: transparent; margin: 10px 0; }
+  .cn-embed::-webkit-scrollbar-thumb, .cn-embed .embedded-playlist::-webkit-scrollbar-thumb, .cn-embed .embedded-lyrics::-webkit-scrollbar-thumb { background: var(--cn-red); border-radius: 999px; min-height: 24px; }
+
+  @keyframes cn-spin { to { transform: rotate(360deg); } }
+  @keyframes cn-chase { from { opacity: .62; } to { opacity: 1; } }
+  @keyframes cn-pop-conf { 0% { opacity: 0; transform: translateY(8px) scale(.4) rotate(0); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-26px) scale(1.2) rotate(200deg); } }
+  @keyframes cn-pop { from { opacity: 0; transform: translateY(5px) scale(.94); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .cn-bulbs, .cn-burst-wrap, .cn-confetti i, .cn-lyric, .cn-panel, .cn-pop { animation: none !important; }
+  }
+</style>
+</head>
+<body data-window-width="400" data-window-height="540" data-min-width="400" data-min-height="540" data-max-width="400" data-max-height="540" data-resizable="false">
+<div id="melo-player">
+
+  <div class="cn-board" aria-hidden="true"></div>
+  <div class="cn-bulbs" aria-hidden="true"></div>
+  <div class="cn-awning" aria-hidden="true"></div>
+  <div class="cn-drag" data-tauri-drag-region aria-hidden="true"></div>
+
+  <header class="cn-bar" data-tauri-drag-region>
+    <div class="cn-menu">
+      <div class="cn-brand" title="Melo">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.9 6.6 7.1.7-5.3 4.8 1.5 7-6.2-3.6-6.2 3.6 1.5-7L2 9.3l7.1-.7z"/></svg>
+        <span>Melo</span>
+      </div>
+      <div class="cn-pop">
+        <button type="button" data-melo="add-files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 12v6M9 15h6"/></svg>
+          Add files
+        </button>
+        <button type="button" data-melo="add-folder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Add folder
+        </button>
+        <button type="button" data-melo="theme-toggle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          Day / night fair
+        </button>
+      </div>
+    </div>
+    <button type="button" data-melo="toggle-library" title="Library">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg>
+    </button>
+    <button type="button" data-melo="toggle-playlist" title="Queue window">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6M12 12H3M16 6H3M12 18H3"/><circle cx="18.5" cy="18" r="2.5"/></svg>
+    </button>
+    <button type="button" data-melo="toggle-eq" title="Equalizer">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/></svg>
+    </button>
+    <button type="button" data-melo="toggle-lyrics" title="Lyrics window">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5h12v14H4zM16 8h4v8h-4"/></svg>
+    </button>
+    <button type="button" data-melo="toggle-settings" title="Settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l-2.86 2.86A1.7 1.7 0 0 0 15 19.4 1.7 1.7 0 0 0 14 21h-4a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.88.34l-2.86-2.86A1.7 1.7 0 0 0 4.6 15 1.7 1.7 0 0 0 3 14v-4a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.34-1.88l2.86-2.86A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3h4a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.88-.34l2.86 2.86A1.7 1.7 0 0 0 19.4 9 1.7 1.7 0 0 0 21 10v4a1.7 1.7 0 0 0-1.6 1z"/></svg>
+    </button>
+    <button type="button" data-melo="minimize" title="Minimize" aria-label="minimize">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 12h14"/></svg>
+    </button>
+    <button type="button" class="close" data-melo="close" title="Close" aria-label="close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </header>
+
+  <section class="cn-hero">
+    <div class="cn-rosette">
+      <div class="cn-tails" aria-hidden="true"><i></i><i></i></div>
+      <div class="cn-burst-wrap"><div class="cn-burst"></div></div>
+      <div class="cn-pic">
+        <img data-melo="cover" alt="" style="display:none" />
+        <div class="cn-face" data-melo="cover-fallback">
+          <svg viewBox="0 0 64 64" fill="none" stroke="#2b1b4d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <!-- a happy music note with a party hat -->
+            <path d="M26 46V20l22-6v26" /><circle cx="20" cy="46" r="7" fill="#ff4f5e"/><circle cx="42" cy="40" r="7" fill="#2f86ff"/>
+            <path d="M26 20l22-6" stroke-width="5"/>
+            <path d="M31 9l4-7 4 7z" fill="#ffc933"/>
+          </svg>
+        </div>
+      </div>
+      <span class="cn-confetti" aria-hidden="true"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i><i class="c5"></i></span>
+    </div>
+  </section>
+
+  <div class="cn-text">
+    <div class="cn-title" data-melo="title">Nothing playing</div>
+    <div class="cn-artist" data-melo="artist">Add some music</div>
+    <div class="cn-album" data-melo="album"></div>
+    <div class="cn-rate" id="trackRating" data-melo="rating" role="radiogroup" aria-label="Rating"></div>
+    <div class="cn-tags">
+      <span class="cn-chip" data-melo="codec"></span>
+      <span data-melo="specs"></span>
+    </div>
+  </div>
+
+  <div class="cn-vizrow">
+    <div class="cn-viz" data-melo="visualizer" data-bars="30"></div>
+    <div class="cn-lyric" data-melo="current-lyric" aria-live="polite"></div>
+  </div>
+
+  <div class="cn-seek">
+    <span class="cn-time" data-melo="current-time">0:00</span>
+    <div data-melo="waveform"></div>
+    <input class="cn-range is-seek" type="range" min="0" max="100" value="0" data-melo="seek" aria-label="Seek" />
+    <span class="cn-time end" data-melo="duration">0:00</span>
+  </div>
+
+  <div class="cn-ctl">
+    <button class="cn-btn small" type="button" data-melo="shuffle" title="Shuffle">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20l8-8M21 3l-8 8M16 21h5v-5M4 4l5 5M9 15l-5 5"/></svg>
+    </button>
+    <button class="cn-btn" type="button" data-melo="prev" title="Previous">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2.4v12H6zm4 6 8.5 6V6z"/></svg>
+    </button>
+    <button class="cn-btn cn-play" type="button" data-melo="play" title="Play / Pause">
+      <svg data-melo="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      <svg data-melo="pause-icon" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+    </button>
+    <button class="cn-btn" type="button" data-melo="stop" title="Stop">
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>
+    </button>
+    <button class="cn-btn" type="button" data-melo="next" title="Next">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="m6 18 8.5-6L6 6v12zM15.6 6v12H18V6h-2.4z"/></svg>
+    </button>
+    <button class="cn-btn small" type="button" data-melo="repeat" title="Repeat">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+    </button>
+  </div>
+
+  <footer class="cn-foot">
+    <span class="cn-vol-ico" data-melo="volume-icon" title="Mute">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.08"/></svg>
+    </span>
+    <input class="cn-range is-vol" type="range" min="0" max="100" value="60" data-melo="volume" aria-label="Volume" />
+    <span class="cn-pct" data-melo="volume-pct">60%</span>
+    <button class="cn-tab" type="button" data-melo="toggle-embedded-playlist" title="Queue">Queue</button>
+    <button class="cn-tab" type="button" data-melo="toggle-embedded-lyrics" title="Lyrics">Lyrics</button>
+  </footer>
+
+  <div class="cn-panel">
+    <div class="cn-embed" data-melo="embedded-playlist"></div>
+    <div class="cn-embed" data-melo="embedded-lyrics"></div>
+  </div>
+
+</div>
+</body>
+</html>

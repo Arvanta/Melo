@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Melo — Moonrise</title>
+<style>
+  /* ------------------------------------------------------------------
+     MOONRISE — an arched window onto the night sky.
+     The player is a tall stained-glass arch. The cover is a small moon
+     with a tiny planet that circles it while music plays; the window
+     buttons ride the curve of the arch like a rainbow, and the transport
+     buttons rest on a gentle arc of their own. Synced lyrics replace the
+     visualizer strip under the moon. HTML/CSS only (skins run no scripts).
+     ------------------------------------------------------------------ */
+  :root,
+  :root[data-theme="light"],
+  [data-theme="light"] {
+    /* a warm dawn */
+    --mr-sky1: #ffd9c2;
+    --mr-sky2: #ffe9d6;
+    --mr-ground: #fff6ec;
+    --mr-ink: #3b2a4f;
+    --mr-soft: #6d5a80;
+    --mr-mute: #a191b0;
+    --mr-line: rgba(59, 42, 79, .16);
+    --mr-wash: rgba(59, 42, 79, .08);
+    --mr-glass: rgba(255, 255, 255, .55);
+    --mr-star: rgba(59, 42, 79, .20);
+    --accent: #f0735b;
+    --accent-hover: #e65f46;
+    --accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+    --visualizer: #f0735b;
+    --track-bg: rgba(59, 42, 79, .14);
+    --mr-shadow: 0 24px 50px -18px rgba(90, 40, 60, .45);
+  }
+  :root[data-theme="dark"],
+  [data-theme="dark"] {
+    /* deep dusk */
+    --mr-sky1: #1b1840;
+    --mr-sky2: #35224f;
+    --mr-ground: #28193a;
+    --mr-ink: #fbeee4;
+    --mr-soft: #cdb9cf;
+    --mr-mute: #8f7d9f;
+    --mr-line: rgba(251, 238, 228, .16);
+    --mr-wash: rgba(251, 238, 228, .09);
+    --mr-glass: rgba(255, 255, 255, .07);
+    --mr-star: rgba(255, 244, 230, .75);
+    --accent: #ffb26b;
+    --accent-hover: #ffc58c;
+    --accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 50%, transparent);
+    --visualizer: #ffc58c;
+    --track-bg: rgba(251, 238, 228, .16);
+    --mr-shadow: 0 24px 50px -18px rgba(0, 0, 0, .75);
+  }
+
+  * { box-sizing: border-box; }
+
+  /* preview backdrop (only when the file is opened outside the app) */
+  body:not(.tauri-main):has(#melo-player) {
+    min-height: 100vh; margin: 0; padding: 24px;
+    display: grid; place-items: center; overflow: hidden;
+    background: #14102b; color: var(--mr-ink);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+
+  /* ---------------- the arch ---------------- */
+  #melo-player,
+  body.tauri-main .player-card,
+  body.custom-skin-active .player-card {
+    width: 360px; height: 520px; min-width: 360px; min-height: 520px;
+    margin: 0; padding: 0 0 14px;
+    position: relative; overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 270px 22px minmax(0, 1fr) 70px 30px;
+    row-gap: 4px;
+    border-radius: 180px 180px 34px 34px;
+    color: var(--mr-ink);
+    background:
+      /* a few fixed stars in the upper sky */
+      radial-gradient(1.4px 1.4px at 58px 74px, var(--mr-star) 98%, transparent),
+      radial-gradient(1px 1px at 96px 38px, var(--mr-star) 98%, transparent),
+      radial-gradient(1.6px 1.6px at 268px 52px, var(--mr-star) 98%, transparent),
+      radial-gradient(1px 1px at 306px 96px, var(--mr-star) 98%, transparent),
+      radial-gradient(1.2px 1.2px at 224px 22px, var(--mr-star) 98%, transparent),
+      radial-gradient(1px 1px at 40px 138px, var(--mr-star) 98%, transparent),
+      radial-gradient(1.2px 1.2px at 326px 150px, var(--mr-star) 98%, transparent),
+      /* the moon's halo */
+      radial-gradient(150px 150px at 50% 142px, color-mix(in srgb, var(--accent) 24%, transparent), transparent 72%),
+      linear-gradient(180deg, var(--mr-sky1) 0%, var(--mr-sky2) 52%, var(--mr-ground) 100%);
+    box-shadow: inset 0 0 0 2px var(--mr-line);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  body.tauri-main .player-card {
+    width: 100% !important; height: 100vh !important;
+    min-height: 0 !important; max-height: 100vh !important;
+    border-radius: 180px 180px 34px 34px !important; box-shadow: inset 0 0 0 2px var(--mr-line) !important;
+  }
+
+  /* the whole sky (everything above the seek bar except the moon, strip and buttons) drags the window; the lower card stays free so the wheel still works there */
+  .mr-drag { position: absolute; top: 0; left: 0; right: 0; height: 270px; z-index: 0; -webkit-app-region: drag; }
+  .mr-moon, .mr-vizrow, .mr-arc button, .mr-arc .mr-menu, .mr-viz, .mr-lyric, .mr-panel,
+  .mr-seek input, .mr-ctl button, .mr-foot button, .mr-foot input, .mr-vol-ico { -webkit-app-region: no-drag; }
+  button:focus-visible, [data-melo]:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------------- the sky: moon, orbit, arc buttons ---------------- */
+  .mr-sky { position: relative; z-index: 1; }
+
+  /* window buttons ride the curve of the arch */
+  .mr-arc > * { position: absolute; z-index: 9; }
+  .mr-arc button {
+    width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
+    display: grid; place-items: center; cursor: pointer;
+    color: var(--mr-soft); background: var(--mr-glass);
+    box-shadow: inset 0 0 0 1px var(--mr-line);
+    transition: background .15s ease, color .15s ease, transform .14s cubic-bezier(.3, 1.6, .5, 1);
+  }
+  .mr-arc button:hover { color: var(--mr-ink); background: var(--mr-wash); transform: translateY(-2px) scale(1.1); }
+  .mr-arc button:active { transform: scale(.92); }
+  .mr-arc button.close:hover { color: #fff; background: var(--accent); }
+  .mr-arc svg { width: 13px; height: 13px; }
+  .mr-menu { position: absolute; width: 26px; height: 26px; }
+  .mr-menu > button { width: 26px; height: 26px; color: var(--accent); }
+  .mr-pop {
+    position: absolute; top: 32px; left: -6px; z-index: 30; display: none; flex-direction: column; gap: 2px;
+    min-width: 150px; padding: 6px; border-radius: 18px;
+    background: var(--mr-sky2); color: var(--mr-ink);
+    box-shadow: inset 0 0 0 1px var(--mr-line), 0 14px 30px -10px rgba(0, 0, 0, .5);
+  }
+  /* an invisible bridge keeps the hover alive across the gap between the button and the list */
+  .mr-pop::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
+  .mr-menu:hover .mr-pop, .mr-menu:has(:focus-visible) .mr-pop { display: flex; animation: mr-in .16s ease-out; }
+  .mr-arc .mr-pop button {
+    width: auto; height: 30px; padding: 0 10px; border-radius: 12px; gap: 9px;
+    display: flex; align-items: center; justify-content: flex-start;
+    color: var(--mr-ink); background: transparent; box-shadow: none; transform: none;
+    font: 600 11.5px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  .mr-arc .mr-pop button:hover { background: var(--mr-wash); transform: none; }
+  .mr-pop svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--mr-soft); }
+
+  /* the moon (cover) and the little planet that circles it */
+  .mr-moon { position: absolute; left: 50%; top: 62px; width: 160px; height: 160px; margin-left: -80px; }
+  .mr-disc {
+    position: absolute; inset: 0; overflow: hidden; border-radius: 50%;
+    background: radial-gradient(circle at 34% 28%, color-mix(in srgb, var(--accent) 38%, #fff), color-mix(in srgb, var(--accent) 70%, var(--mr-sky2)) 70%);
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--mr-ink) 14%, transparent),
+      0 0 30px 2px var(--accent-glow),
+      inset -12px -14px 26px rgba(0, 0, 0, .22);
+  }
+  /* soft pulsing halo: a separate layer so only its opacity changes while playing (no repaint of big shadows) */
+  .mr-moon::before { content: ""; position: absolute; inset: -34px; border-radius: 50%; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle, var(--accent-glow) 0, transparent 68%); will-change: opacity; }
+  .mr-moon { will-change: transform; }
+  .mr-disc img { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mr-face { position: absolute; inset: 0; z-index: 1; display: grid !important; place-items: center; }
+  .mr-face svg { width: 62%; height: auto; color: color-mix(in srgb, var(--mr-ink) 80%, transparent); }
+  .mr-orbit { position: absolute; inset: -17px; border-radius: 50%; pointer-events: none; z-index: 3;
+    border: 1px dashed color-mix(in srgb, var(--mr-ink) 22%, transparent); }
+  .mr-orbit::after {
+    content: ""; position: absolute; left: 50%; top: -5px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 10px 2px var(--accent-glow);
+  }
+  /* orbit only turns while music plays (the app flips the pause icon to display:block) */
+  .mr-orbit { animation: mr-orbit 16s linear infinite; animation-play-state: paused; will-change: transform; }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .mr-orbit,
+  .player-card:has([data-melo="pause-icon"][style*="block"]) .mr-orbit { animation-play-state: running; }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .mr-moon::before,
+  .player-card:has([data-melo="pause-icon"][style*="block"]) .mr-moon::before { animation: mr-breathe 5s ease-in-out infinite; }
+
+  /* visualizer strip, with the lyric laid over it */
+  .mr-vizrow { position: absolute; left: 50%; bottom: 2px; width: 252px; height: 26px; margin-left: -126px; z-index: 3; }
+  .mr-viz { position: absolute; inset: 0; cursor: pointer; border-radius: 13px; overflow: hidden; }
+  .mr-viz canvas { width: 100% !important; height: 100% !important; display: block; }
+  .mr-lyric {
+    display: none; position: absolute; left: -34px; right: -34px; bottom: 0; z-index: 3; min-height: 26px;
+    padding: 4px 28px; cursor: pointer; text-align: center; unicode-bidi: plaintext;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 12px; font-weight: 700; line-height: 18px; color: var(--mr-ink);
+    border-radius: 14px;
+    background: linear-gradient(to right,
+      color-mix(in srgb, var(--accent) 38%, var(--mr-glass)) calc(var(--melo-lyric-progress, 0) * 100%),
+      color-mix(in srgb, var(--mr-sky2) 88%, transparent) calc(var(--melo-lyric-progress, 0) * 100%));
+    box-shadow: inset 0 0 0 1px var(--mr-line);
+  }
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .mr-lyric { display: block; }
+  .mr-lyric.melo-lyric-empty, .mr-lyric:empty { display: none !important; }
+  .mr-lyric.melo-lyric-tick { animation: mr-line .38s cubic-bezier(.3, 1.4, .5, 1) both; }
+  html.melo-show-playlist .mr-lyric, html.melo-show-lyrics .mr-lyric { display: none !important; }
+  html.melo-show-playlist .mr-viz, html.melo-show-lyrics .mr-viz { visibility: hidden; }
+  /* while a lyric line is showing it covers the strip: switch the visualizer off (see skins/README.md §5.5) */
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .mr-vizrow:has(.mr-lyric:not(.melo-lyric-empty):not(:empty)) .mr-viz { display: none; }
+  /* previous / next line chips (engine-owned overlay) */
+  .mr-lyric {
+    --melo-lyric-nav-size: 18px;
+    --melo-lyric-nav-inset: 4px;
+    --melo-lyric-nav-bg: var(--mr-sky2);
+    --melo-lyric-nav-bg-hover: color-mix(in srgb, var(--accent) 60%, var(--mr-sky2));
+  }
+  .melo-lyric-nav-btn {
+    color: var(--mr-ink) !important; border-radius: 50%;
+    box-shadow: inset 0 0 0 1px var(--mr-line);
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .melo-lyric-nav-btn:disabled { opacity: .3; }
+
+  /* ---------------- seek ---------------- */
+  .mr-seek { position: relative; z-index: 1; display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px; gap: 8px; align-items: center; margin: 0 24px; }
+  .mr-time { font-size: 10.5px; font-weight: 700; color: var(--mr-soft); font-variant-numeric: tabular-nums; }
+  .mr-time.end { text-align: right; }
+  .mr-range { -webkit-appearance: none; appearance: none; outline: none; cursor: pointer; width: 100%; min-width: 0; margin: 0; background: transparent; }
+  .mr-range.is-seek { height: 20px; }
+  .mr-range.is-vol { height: 18px; }
+  .mr-range::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 999px;
+    background: linear-gradient(to right, var(--accent) var(--progress, 0%), var(--track-bg) var(--progress, 0%));
+  }
+  .mr-range::-moz-range-track {
+    height: 4px; border-radius: 999px;
+    background: linear-gradient(to right, var(--accent) var(--progress, 0%), var(--track-bg) var(--progress, 0%));
+  }
+  .mr-range.is-vol::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--mr-soft) var(--vol, 60%), var(--track-bg) var(--vol, 60%)); }
+  .mr-range.is-vol::-moz-range-track { background: linear-gradient(to right, var(--mr-soft) var(--vol, 60%), var(--track-bg) var(--vol, 60%)); }
+  /* the thumb is a small moon-phase: a ring with a lit core */
+  .mr-range::-webkit-slider-thumb {
+    -webkit-appearance: none; box-sizing: border-box; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+    background: var(--accent); border: 3px solid var(--mr-sky2);
+    box-shadow: 0 0 0 1.5px var(--accent), 0 0 10px var(--accent-glow);
+    transition: transform .14s cubic-bezier(.3, 1.6, .5, 1);
+  }
+  .mr-range::-moz-range-thumb {
+    box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--accent); border: 3px solid var(--mr-sky2);
+    box-shadow: 0 0 0 1.5px var(--accent), 0 0 10px var(--accent-glow);
+  }
+  .mr-range.is-vol::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; background: var(--mr-soft); box-shadow: 0 0 0 1.5px var(--mr-soft); }
+  .mr-range.is-vol::-moz-range-thumb { width: 12px; height: 12px; background: var(--mr-soft); box-shadow: 0 0 0 1.5px var(--mr-soft); }
+  .mr-range:hover::-webkit-slider-thumb, .mr-range:active::-webkit-slider-thumb { transform: scale(1.2); }
+
+  /* ---------------- text ---------------- */
+  .mr-text { position: relative; z-index: 1; margin: 0 26px; min-height: 0; align-self: center; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+  .mr-title, .mr-artist, .mr-album { max-width: 100%; unicode-bidi: plaintext; text-align: center; }
+  .mr-title {
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+    font-size: 21px; font-weight: 700; letter-spacing: .005em; line-height: 1.22;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+  }
+  .mr-artist { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mr-album { font-size: 11px; font-weight: 500; color: var(--mr-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mr-album:empty { display: none; }
+  /* artist and album share one line: "Artist · Album"; either one shortens with "..." if it does not fit */
+  .mr-line { display: flex; align-items: baseline; justify-content: center; max-width: 100%; min-width: 0; }
+  .mr-line > .mr-artist, .mr-line > .mr-album { flex: 0 1 auto; min-width: 0; max-width: none; }
+  .mr-line > .mr-artist { max-width: 100%; }
+  .mr-line > .mr-album { font-size: 12px; }
+  .mr-line > .mr-album:not(:empty)::before { content: "\00b7"; margin: 0 7px; color: var(--mr-mute); font-weight: 800; }
+  .mr-rate { display: flex; align-items: center; justify-content: center; gap: 2px; height: 16px; margin-top: 2px; min-width: 0; min-height: 0; }
+  .mr-rate[hidden], .mr-rate:empty { display: none !important; }
+  .mr-rate .rate-star {
+    padding: 0 1px; margin: 0; border: 0; background: none; cursor: pointer;
+    font-size: 15px; line-height: 16px; color: var(--mr-mute); opacity: .7;
+    transition: color .12s ease, transform .1s ease, opacity .12s ease;
+  }
+  .mr-rate .rate-star:hover { transform: scale(1.2); opacity: 1; }
+  .mr-rate .rate-star.on { color: var(--accent); opacity: 1; text-shadow: 0 0 8px var(--accent-glow); }
+  .mr-rate .rate-star.pv-add { color: var(--accent); opacity: .55; }
+  .mr-rate .rate-star.pv-remove { opacity: .35; }
+  .mr-tags { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 3px; min-width: 0; max-width: 100%; font-size: 10px; font-weight: 600; letter-spacing: .05em; color: var(--mr-mute); }
+  .mr-tags > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mr-chip { flex-shrink: 0; padding: 1px 8px; border-radius: 999px; color: var(--mr-ink); background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  .mr-chip:empty { display: none; }
+
+  /* ---------------- transport: a gentle rainbow ---------------- */
+  .mr-ctl { position: relative; z-index: 1; display: flex; align-items: flex-start; justify-content: center; gap: 11px; }
+  .mr-btn {
+    flex-shrink: 0; width: 36px; height: 36px; padding: 0; margin-top: var(--dy, 0px);
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    color: var(--mr-ink); background: var(--mr-glass); border: 0; border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--mr-line);
+    transition: transform .12s cubic-bezier(.3, 1.6, .5, 1), background .15s ease, color .15s ease;
+  }
+  .mr-btn:hover { background: var(--mr-wash); transform: translateY(-2px); }
+  .mr-btn:active { transform: scale(.92); }
+  .mr-btn svg { width: 15px; height: 15px; }
+  .mr-btn.small { width: 30px; height: 30px; }
+  .mr-btn.small svg { width: 13px; height: 13px; }
+  .mr-btn.active { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .mr-play {
+    width: 58px; height: 58px; color: var(--mr-sky1); background: var(--accent);
+    box-shadow: 0 8px 22px -6px var(--accent-glow), inset 0 0 0 0 transparent;
+  }
+  .mr-play:hover { background: var(--accent-hover); transform: translateY(-2px) scale(1.04); }
+  .mr-play svg { width: 24px; height: 24px; }
+  /* the arc */
+  .mr-ctl > :nth-child(1) { --dy: 24px; }
+  .mr-ctl > :nth-child(2) { --dy: 12px; }
+  .mr-ctl > :nth-child(3) { --dy: 0px; }
+  .mr-ctl > :nth-child(4) { --dy: 12px; }
+  .mr-ctl > :nth-child(5) { --dy: 12px; }
+  .mr-ctl > :nth-child(6) { --dy: 24px; }
+
+  /* ---------------- footer ---------------- */
+  .mr-foot { position: relative; z-index: 1; display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0 22px; }
+  .mr-vol-ico { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; flex-shrink: 0; display: grid; place-items: center; color: var(--mr-soft); transition: background .15s ease, color .15s ease, opacity .15s ease; }
+  .mr-vol-ico:hover { color: var(--mr-ink); background: var(--mr-wash); }
+  .mr-vol-ico.muted { opacity: .45; }
+  .mr-vol-ico svg { width: 15px; height: 15px; }
+  .mr-foot .mr-range.is-vol { flex: 1 1 auto; width: auto; }
+  .mr-pct { flex: 0 0 28px; text-align: right; font-size: 10px; font-weight: 700; color: var(--mr-soft); font-variant-numeric: tabular-nums; }
+  .mr-tab {
+    flex-shrink: 0; height: 24px; padding: 0 11px; border: 0; border-radius: 999px; cursor: pointer;
+    color: var(--mr-soft); background: var(--mr-glass); box-shadow: inset 0 0 0 1px var(--mr-line);
+    font: 700 10px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase;
+    transition: background .15s ease, color .15s ease;
+  }
+  .mr-tab:hover { color: var(--mr-ink); background: var(--mr-wash); }
+  html.melo-show-playlist [data-melo="toggle-embedded-playlist"],
+  html.melo-show-lyrics [data-melo="toggle-embedded-lyrics"] { color: var(--mr-sky1); background: var(--accent); box-shadow: none; }
+
+  /* ---------------- queue / lyrics: a window that slides over the lower sky ---------------- */
+  .mr-panel {
+    display: none; position: absolute; left: 14px; right: 14px; top: 150px; bottom: 124px; z-index: 8;
+    border-radius: 26px; overflow: hidden;
+    background: color-mix(in srgb, var(--mr-sky2) 94%, var(--mr-ink));
+    box-shadow: inset 0 0 0 1px var(--mr-line), 0 14px 30px -12px rgba(0, 0, 0, .5);
+  }
+  html.melo-show-playlist .mr-panel, html.melo-show-lyrics .mr-panel { display: block; animation: mr-in .2s ease-out; }
+  .mr-embed { position: absolute; inset: 0; overflow: auto; padding: 8px 8px; display: none !important; font-size: 12px; }
+  html.melo-show-playlist [data-melo="embedded-playlist"],
+  html.melo-show-lyrics [data-melo="embedded-lyrics"] { display: block !important; }
+  html.melo-show-lyrics [data-melo="embedded-playlist"] { display: none !important; }
+  .mr-embed .embedded-playlist, .mr-embed .embedded-lyrics { height: 100% !important; min-height: 100%; }
+  .mr-embed .embedded-playlist-row { border-radius: 12px; padding: 3px 10px; gap: 8px; color: var(--mr-ink); font-weight: 500; }
+  .mr-embed .embedded-playlist-row:hover { background: var(--mr-wash); }
+  .mr-embed .embedded-playlist-row.active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+  .mr-embed .embedded-playlist-row.active .t-title { color: var(--accent); font-weight: 700; }
+  .mr-embed .embedded-playlist-mini .t-title { color: var(--mr-ink); }
+  .mr-embed .track-cover-mini { border-radius: 50%; }
+  .mr-embed .embedded-playlist-empty { color: var(--mr-mute); padding: 24px 8px; text-align: center; }
+  .mr-embed .embedded-lyrics-title { display: none; }
+  .mr-embed .lyric-line { font-size: 12.5px; font-weight: 600; line-height: 1.55; padding: 3px 10px; border-radius: 12px; color: var(--mr-mute); transform: none !important; text-shadow: none; unicode-bidi: plaintext; text-align: center; }
+  .mr-embed .lyric-line:hover { color: var(--mr-soft); background: var(--mr-wash); }
+  .mr-embed .lyric-line.passed { color: var(--mr-soft); opacity: .6; }
+  .mr-embed .lyric-line.active { font-size: 14px; font-weight: 800; color: var(--accent); text-shadow: 0 0 12px var(--accent-glow); }
+  .mr-embed .embedded-lyrics:empty::after { content: "No synced lyrics for this track"; display: block; padding: 24px 8px; text-align: center; font-size: 11.5px; font-weight: 600; color: var(--mr-mute); }
+  .mr-embed, .mr-embed .embedded-playlist, .mr-embed .embedded-lyrics { scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+  .mr-embed::-webkit-scrollbar, .mr-embed .embedded-playlist::-webkit-scrollbar, .mr-embed .embedded-lyrics::-webkit-scrollbar { width: 6px; }
+  .mr-embed::-webkit-scrollbar-track, .mr-embed .embedded-playlist::-webkit-scrollbar-track, .mr-embed .embedded-lyrics::-webkit-scrollbar-track { background: transparent; margin: 10px 0; }
+  .mr-embed::-webkit-scrollbar-thumb, .mr-embed .embedded-playlist::-webkit-scrollbar-thumb, .mr-embed .embedded-lyrics::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 999px; min-height: 24px; }
+
+  @keyframes mr-orbit { to { transform: rotate(360deg); } }
+  @keyframes mr-breathe { 0%, 100% { opacity: .25; } 50% { opacity: .75; } }
+  @keyframes mr-line { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes mr-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .mr-orbit, .mr-moon::before, .mr-lyric, .mr-panel, .mr-pop { animation: none !important; }
+  }
+
+  /* Waveform seek bar (optional: Settings → Waveform seek bar; see skins/README.md §5.7b). */
+  [data-melo="waveform"] {
+    --melo-wave-played: var(--accent);
+    --melo-wave-rest: color-mix(in srgb, var(--mr-ink) 26%, transparent);
+    display: none; position: relative; flex: 1 1 0; min-width: 0; width: 100%; height: 22px;
+    align-self: center; cursor: pointer; touch-action: none; -webkit-app-region: no-drag;
+  }
+  html.melo-wave-on [data-melo="waveform"] { display: block; }
+  html.melo-wave-on #seekBar,
+  html.melo-wave-on [data-melo="seek"] { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; pointer-events: none !important; }
+</style>
+</head>
+<body data-window-width="360" data-window-height="520" data-min-width="360" data-min-height="520" data-max-width="360" data-max-height="520" data-resizable="false">
+<div id="melo-player">
+
+  <div class="mr-drag" data-tauri-drag-region aria-hidden="true"></div>
+
+  <div class="mr-sky">
+
+    <!-- window buttons on the arch -->
+    <div class="mr-arc">
+      <div class="mr-menu" style="left:20.4px;top:113.6px">
+        <button type="button" title="Menu" aria-label="Menu">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>
+        </button>
+        <div class="mr-pop">
+          <button type="button" data-melo="add-files">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 12v6M9 15h6"/></svg>
+            Add files
+          </button>
+          <button type="button" data-melo="add-folder">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            Add folder
+          </button>
+          <button type="button" data-melo="theme-toggle">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            Light / dark
+          </button>
+        </div>
+      </div>
+
+      <button type="button" data-melo="toggle-library" title="Library" style="left:47.5px;top:66.7px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg>
+      </button>
+      <button type="button" data-melo="toggle-playlist" title="Queue window" style="left:89px;top:31.9px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6M12 12H3M16 6H3M12 18H3"/><circle cx="18.5" cy="18" r="2.5"/></svg>
+      </button>
+      <button type="button" data-melo="toggle-eq" title="Equalizer" style="left:139.9px;top:13.4px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/></svg>
+      </button>
+      <button type="button" data-melo="toggle-lyrics" title="Lyrics window" style="left:194.1px;top:13.4px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5h12v14H4zM16 8h4v8h-4"/></svg>
+      </button>
+      <button type="button" data-melo="toggle-settings" title="Settings" style="left:245px;top:31.9px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l-2.86 2.86A1.7 1.7 0 0 0 15 19.4 1.7 1.7 0 0 0 14 21h-4a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.88.34l-2.86-2.86A1.7 1.7 0 0 0 4.6 15 1.7 1.7 0 0 0 3 14v-4a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.34-1.88l2.86-2.86A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3h4a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.88-.34l2.86 2.86A1.7 1.7 0 0 0 19.4 9 1.7 1.7 0 0 0 21 10v4a1.7 1.7 0 0 0-1.6 1z"/></svg>
+      </button>
+      <button type="button" data-melo="minimize" title="Minimize" aria-label="minimize" style="left:286.5px;top:66.7px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>
+      </button>
+      <button type="button" class="close" data-melo="close" title="Close" aria-label="close" style="left:313.6px;top:113.6px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <!-- the moon -->
+    <div class="mr-moon">
+      <div class="mr-orbit" aria-hidden="true"></div>
+      <div class="mr-disc">
+        <img data-melo="cover" alt="" style="display:none" />
+        <div class="mr-face" data-melo="cover-fallback">
+          <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M44 41A18 18 0 0 1 23 14a18 18 0 1 0 21 27z"/>
+            <path d="M44 12v6M41 15h6M50 26v4M48 28h4" stroke-width="2.4"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="mr-vizrow">
+      <div class="mr-viz" data-melo="visualizer" data-bars="26"></div>
+      <div class="mr-lyric" data-melo="current-lyric" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <div class="mr-seek">
+    <span class="mr-time" data-melo="current-time">0:00</span>
+    <div data-melo="waveform"></div>
+    <input class="mr-range is-seek" type="range" min="0" max="100" value="0" data-melo="seek" aria-label="Seek" />
+    <span class="mr-time end" data-melo="duration">0:00</span>
+  </div>
+
+  <div class="mr-text">
+    <div class="mr-title" data-melo="title">Nothing playing</div>
+    <div class="mr-line">
+      <div class="mr-artist" data-melo="artist">Add some music</div>
+      <div class="mr-album" data-melo="album"></div>
+    </div>
+    <div class="mr-rate" id="trackRating" data-melo="rating" role="radiogroup" aria-label="Rating"></div>
+    <div class="mr-tags">
+      <span class="mr-chip" data-melo="codec"></span>
+      <span data-melo="specs"></span>
+    </div>
+  </div>
+
+  <div class="mr-ctl">
+    <button class="mr-btn small" type="button" data-melo="shuffle" title="Shuffle">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20l8-8M21 3l-8 8M16 21h5v-5M4 4l5 5M9 15l-5 5"/></svg>
+    </button>
+    <button class="mr-btn" type="button" data-melo="prev" title="Previous">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2.4v12H6zm4 6 8.5 6V6z"/></svg>
+    </button>
+    <button class="mr-btn mr-play" type="button" data-melo="play" title="Play / Pause">
+      <svg data-melo="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      <svg data-melo="pause-icon" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+    </button>
+    <button class="mr-btn small" type="button" data-melo="stop" title="Stop">
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>
+    </button>
+    <button class="mr-btn" type="button" data-melo="next" title="Next">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="m6 18 8.5-6L6 6v12zM15.6 6v12H18V6h-2.4z"/></svg>
+    </button>
+    <button class="mr-btn small" type="button" data-melo="repeat" title="Repeat">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+    </button>
+  </div>
+
+  <footer class="mr-foot">
+    <span class="mr-vol-ico" data-melo="volume-icon" title="Mute">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.08"/></svg>
+    </span>
+    <input class="mr-range is-vol" type="range" min="0" max="100" value="60" data-melo="volume" aria-label="Volume" />
+    <span class="mr-pct" data-melo="volume-pct">60%</span>
+    <button class="mr-tab" type="button" data-melo="toggle-embedded-playlist" title="Queue">Queue</button>
+    <button class="mr-tab" type="button" data-melo="toggle-embedded-lyrics" title="Lyrics">Lyrics</button>
+  </footer>
+
+  <!-- queue / lyrics window -->
+  <div class="mr-panel">
+    <div class="mr-embed" data-melo="embedded-playlist"></div>
+    <div class="mr-embed" data-melo="embedded-lyrics"></div>
+  </div>
+
+</div>
+</body>
+</html>

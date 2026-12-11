@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Melo — Daisy</title>
+<style>
+  /* ------------------------------------------------------------------
+     DAISY — a sunny little meadow for your music.
+       · The cover is the heart of a big daisy; the petals take the colour
+         of the artwork and slowly turn while the music plays
+       · The details sit on a puffy white card, the synced lyric is a speech
+         bubble spoken by a busy bee (who bobs when the song plays)
+       · The seek bar is a vine with a daisy for a handle, the controls and
+         volume stand in the grass; the clouds drift while music plays
+       · Dark theme = the same meadow at night, with stars
+     HTML/CSS only. Window: 380 x 400.
+     ------------------------------------------------------------------ */
+  :root,
+  :root[data-theme="light"],
+  [data-theme="light"] {
+    --dz-sky: linear-gradient(180deg, #b7e3ff 0%, #e6f6ff 58%, #f5fcff 100%);
+    --dz-card: #ffffff;
+    --dz-card-edge: rgba(70, 110, 140, .16);
+    --dz-ink: #23402f;
+    --dz-ink2: #507259;
+    --dz-ink3: #88a293;
+    --dz-line: rgba(60, 100, 80, .14);
+    --dz-hover: rgba(40, 90, 60, .09);
+    --dz-btn: #ffffff;
+    --dz-btn-edge: rgba(50, 100, 70, .22);
+    --dz-grass-a: #a6e09a;
+    --dz-grass-b: #78c779;
+    --dz-grass-hill: #8fd786;
+    --dz-gtext: #1f4a2c;
+    --dz-vine: #4fb05c;
+    --dz-cloud: rgba(255, 255, 255, .95);
+    --dz-star: transparent;
+    --dz-sun: #ffd24a;
+    --dz-shadow: 0 18px 40px -16px rgba(40, 90, 130, .5);
+    --accent: #ff6f91;
+    --accent-hover: #ff86a3;
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 38%, transparent);
+    --visualizer: var(--accent);
+    --track-bg: rgba(60, 120, 80, .22);
+  }
+  :root[data-theme="dark"],
+  [data-theme="dark"] {
+    --dz-sky: linear-gradient(180deg, #111832 0%, #1f2c53 60%, #2b3b6b 100%);
+    --dz-card: #27304e;
+    --dz-card-edge: rgba(0, 0, 0, .35);
+    --dz-ink: #eef3ff;
+    --dz-ink2: #b8c4e2;
+    --dz-ink3: #8190b4;
+    --dz-line: rgba(255, 255, 255, .1);
+    --dz-hover: rgba(255, 255, 255, .09);
+    --dz-btn: #36426e;
+    --dz-btn-edge: rgba(0, 0, 0, .4);
+    --dz-grass-a: #2f6c49;
+    --dz-grass-b: #234f36;
+    --dz-grass-hill: #29593d;
+    --dz-gtext: #d9f3df;
+    --dz-vine: #5ec27a;
+    --dz-cloud: rgba(255, 255, 255, .16);
+    --dz-star: rgba(255, 255, 255, .85);
+    --dz-sun: #ffe08a;
+    --dz-shadow: 0 18px 40px -16px rgba(0, 0, 0, .9);
+    --accent: #ff8fab;
+    --accent-hover: #ffa5bc;
+    --accent-soft: color-mix(in srgb, var(--accent) 24%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+    --visualizer: var(--accent);
+    --track-bg: rgba(255, 255, 255, .18);
+  }
+  * { box-sizing: border-box; }
+
+  body:not(.tauri-main):has(#melo-player) {
+    min-height: 100vh; margin: 0; padding: 24px;
+    display: grid; place-items: center; overflow: hidden;
+    background: #8aa3b8; color: var(--dz-ink);
+    font-family: "Nunito", "Varela Round", "Quicksand", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  }
+
+  /* ---------------- window ---------------- */
+  #melo-player,
+  body.tauri-main .player-card,
+  body.custom-skin-active .player-card {
+    --dz-font: "Nunito", "Varela Round", "Quicksand", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --dz-sprite: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23000'%3E%3Ccircle cx='83' cy='50' r='15'/%3E%3Ccircle cx='73.300' cy='73.300' r='15'/%3E%3Ccircle cx='50' cy='83' r='15'/%3E%3Ccircle cx='26.700' cy='73.300' r='15'/%3E%3Ccircle cx='17' cy='50' r='15'/%3E%3Ccircle cx='26.700' cy='26.700' r='15'/%3E%3Ccircle cx='50' cy='17' r='15'/%3E%3Ccircle cx='73.300' cy='26.700' r='15'/%3E%3Ccircle cx='50' cy='50' r='30'/%3E%3C/g%3E%3C/svg%3E");
+    width: 380px; height: 400px; min-width: 380px; min-height: 400px;
+    margin: 0; padding: 0 12px 8px;
+    position: relative; overflow: hidden;
+    display: flex; flex-direction: column; gap: 0;
+    border-radius: 26px;
+    color: var(--dz-ink);
+    background: var(--dz-sky);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5), var(--dz-shadow);
+    font-family: var(--dz-font);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  body.tauri-main .player-card {
+    width: 100% !important; height: 100vh !important;
+    min-height: 0 !important; max-height: 100vh !important;
+    border-radius: 26px !important; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4) !important;
+  }
+  .dz-bar > button, .dz-bar .dz-menu, .dz-viz, .dz-lyric, .dz-panel, .dz-seek input, .dz-seek [data-melo="waveform"],
+  .dz-ctl button, .dz-knob input, .dz-vol-ico, .dz-wbtn, .dz-rate { -webkit-app-region: no-drag; }
+  button:focus-visible, [data-melo]:focus-visible { outline: 3px solid var(--dz-ink); outline-offset: 2px; }
+
+  /* ---------------- scenery ---------------- */
+  .dz-stars { position: absolute; inset: 0 0 150px; z-index: 0; pointer-events: none; opacity: 0; background:
+      radial-gradient(1.5px 1.5px at 12% 14%, var(--dz-star), transparent), radial-gradient(1.5px 1.5px at 34% 8%, var(--dz-star), transparent),
+      radial-gradient(2px 2px at 58% 18%, var(--dz-star), transparent), radial-gradient(1.5px 1.5px at 80% 10%, var(--dz-star), transparent),
+      radial-gradient(1.5px 1.5px at 92% 30%, var(--dz-star), transparent), radial-gradient(2px 2px at 22% 44%, var(--dz-star), transparent),
+      radial-gradient(1.5px 1.5px at 70% 52%, var(--dz-star), transparent), radial-gradient(1.5px 1.5px at 6% 62%, var(--dz-star), transparent); }
+  :root[data-theme="dark"] .dz-stars, [data-theme="dark"] .dz-stars { opacity: 1; }
+  .dz-cloud { position: absolute; z-index: 0; pointer-events: none; height: 22px; width: 64px; border-radius: 22px; background: var(--dz-cloud); animation: dz-drift 46s linear infinite; animation-play-state: paused; }
+  .dz-cloud::before, .dz-cloud::after { content: ""; position: absolute; border-radius: 50%; background: inherit; }
+  .dz-cloud::before { width: 28px; height: 28px; left: 10px; top: -13px; }
+  .dz-cloud::after { width: 20px; height: 20px; left: 32px; top: -8px; }
+  .dz-cloud.c1 { top: 64px; left: -80px; }
+  .dz-cloud.c2 { top: 196px; left: -80px; transform: scale(.7); animation-duration: 64s; animation-delay: -30s; opacity: .8; }
+  body:has([data-melo="pause-icon"][style*="block"]) .dz-cloud, body:has([data-melo="pause-icon"][style*="block"]) .dz-petals, body:has([data-melo="pause-icon"][style*="block"]) .dz-bee { animation-play-state: running; }
+  .dz-grass {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 122px; z-index: 0; pointer-events: none;
+    border-radius: 55% 45% 0 0 / 26px 20px 0 0;
+    background:
+      radial-gradient(3.5px 3.5px at 26% 80%, #fff, transparent), radial-gradient(3.5px 3.5px at 41% 68%, #ffe27a, transparent),
+      radial-gradient(3px 3px at 50% 85%, #ffb3c8, transparent), radial-gradient(3px 3px at 91% 50%, #fff, transparent),
+      linear-gradient(180deg, var(--dz-grass-a), var(--dz-grass-b));
+  }
+  .dz-grass::before { content: ""; position: absolute; left: -10%; right: 30%; top: -10px; height: 60px; border-radius: 50%; background: var(--dz-grass-hill); opacity: .55; }
+  /* NOTE: inside the app the #melo-player wrapper is dropped (its children go straight into .player-card), so never select with '#melo-player >' */
+  .dz-bar, .dz-stage, .dz-talk, .dz-seek, .dz-ctl, .dz-foot { position: relative; z-index: 2; }
+
+  /* ---------------- title bar ---------------- */
+  .dz-bar { display: flex; align-items: center; gap: 2px; height: 34px; margin: 0 -12px; padding: 4px 0 0 14px; min-width: 0; flex-shrink: 0; }
+  .dz-bar { z-index: 12; }
+  .dz-menu { position: relative; display: flex; align-items: center; margin-right: auto; }
+  .dz-brand { appearance: none; border: 0; background: transparent; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px 0 2px; border-radius: 14px; font: 800 13px/1 var(--dz-font); color: var(--dz-ink); }
+  .dz-brand:hover { background: var(--dz-hover); }
+  .dz-brand i { position: relative; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); box-shadow: 0 2px 0 rgba(0, 0, 0, .14); transition: transform .25s cubic-bezier(.3, 1.8, .5, 1); }
+  .dz-brand i::after { content: ""; position: absolute; inset: 0; background: #fff; -webkit-mask: var(--dz-note) center / 62% no-repeat; mask: var(--dz-note) center / 62% no-repeat; }
+  .dz-menu:hover .dz-brand i { transform: rotate(-14deg) scale(1.14); }
+  .dz-pop {
+    position: absolute; top: calc(100% - 2px); left: 0; z-index: 30;
+    min-width: 176px; padding: 6px; flex-direction: column; gap: 2px;
+    border-radius: 18px; background: var(--dz-card);
+    box-shadow: 0 5px 0 var(--dz-card-edge), 0 16px 28px -8px rgba(30, 70, 100, .4);
+  }
+  /* Click-to-open menu without script: a hidden checkbox keeps the state, the brand is its label
+     (click again = close), a transparent full-window label behind the list closes it on any outside
+     click, and the items are labels too, so choosing one runs its action AND closes the menu. */
+  .dz-chk { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+  .dz-scrim { display: none; position: fixed; inset: 0; z-index: 29; cursor: default; -webkit-app-region: no-drag; }
+  .dz-chk:checked ~ .dz-scrim { display: block; }
+  .dz-chk:focus-visible ~ .dz-brand { outline: 3px solid var(--dz-ink); outline-offset: 2px; }
+  .dz-pop { display: flex; visibility: hidden; opacity: 0; transform: translateY(-4px) scale(.97); transform-origin: top left; pointer-events: none; transition: opacity .12s ease, transform .16s cubic-bezier(.3, 1.5, .5, 1), visibility 0s .16s; }
+  .dz-chk:checked ~ .dz-pop { visibility: visible; opacity: 1; transform: none; pointer-events: auto; transition-delay: 0s; }
+  .dz-pop label {
+    display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 12px; border: 0; border-radius: 12px;
+    background: transparent; color: var(--dz-ink); cursor: pointer; text-align: left; font: 700 13px/1 var(--dz-font);
+  }
+  .dz-pop label:hover { background: var(--accent-soft); }
+  .dz-pop label:active { background: var(--dz-hover); }
+  .dz-pop svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--accent); }
+  .dz-bar > button {
+    width: 32px; height: 30px; padding: 0; flex-shrink: 0; display: grid; place-items: center; cursor: pointer;
+    border: 0; border-radius: 15px; background: transparent; color: var(--dz-ink2); transition: background .1s ease, transform .15s cubic-bezier(.3, 1.6, .5, 1);
+  }
+  .dz-bar > button:hover { background: var(--dz-hover); color: var(--dz-ink); }
+  .dz-bar > button:active { transform: scale(.9); }
+  .dz-bar > button svg { width: 16px; height: 16px; }
+  .dz-bar .dz-sep { width: 2px; height: 12px; margin: 0 6px; border-radius: 1px; background: var(--dz-line); flex-shrink: 0; }
+  .dz-bar > button.cap { width: 40px; height: 34px; margin-top: -4px; border-radius: 0; }
+  .dz-bar > button.cap svg { width: 11px; height: 11px; }
+  .dz-bar > button.close { border-radius: 0 26px 0 14px; }
+  .dz-bar > button.close:hover { background: #ee4b5c; color: #fff; }
+  html.melo-show-playlist [data-melo="toggle-embedded-playlist"],
+  html.melo-show-lyrics [data-melo="toggle-embedded-lyrics"] { background: var(--accent); color: #fff; }
+
+  /* ---------------- the daisy + the card ---------------- */
+  .dz-stage { display: flex; gap: 8px; height: 160px; flex-shrink: 0; min-width: 0; align-items: center; }
+  .dz-flower { position: relative; flex: 0 0 160px; width: 160px; height: 160px; filter: drop-shadow(0 5px 0 rgba(30, 70, 40, .13)); }
+  .dz-petals {
+    position: absolute; inset: 0;
+    background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 62%, #fff), var(--accent) 70%);
+    -webkit-mask: var(--dz-sprite) center / 100% 100% no-repeat; mask: var(--dz-sprite) center / 100% 100% no-repeat;
+    animation: dz-spin 34s linear infinite; animation-play-state: paused;
+  }
+  .dz-cover { position: absolute; left: 37px; top: 37px; width: 86px; height: 86px; border-radius: 50%; overflow: hidden; background: #fff; box-shadow: 0 0 0 4px #fff, 0 0 0 5px rgba(0, 0, 0, .06); }
+    /* a real cover gets a bigger centre; the smiley fallback keeps its size */
+  .dz-cover { transition: left .2s ease, top .2s ease, width .2s ease, height .2s ease; }
+  .dz-cover:has(img[data-melo="cover"]:not([style*="none"])) { left: 25px; top: 25px; width: 110px; height: 110px; }
+  .dz-cover img { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .dz-face { position: absolute; inset: 0; background: var(--dz-sun); }
+  .dz-face::before, .dz-face::after { content: ""; position: absolute; top: 33px; width: 8px; height: 11px; border-radius: 50%; background: #4a3200; }
+  .dz-face::before { left: 27px; } .dz-face::after { right: 27px; }
+  .dz-face i { position: absolute; left: 31px; right: 31px; top: 50px; height: 14px; border-radius: 0 0 14px 14px; border: 3px solid #4a3200; border-top: 0; }
+  .dz-face b { position: absolute; top: 49px; width: 11px; height: 7px; border-radius: 50%; background: #ff8fa7; opacity: .75; }
+  .dz-face b:nth-of-type(1) { left: 14px; } .dz-face b:nth-of-type(2) { right: 14px; }
+
+  .dz-card {
+    position: relative; flex: 1 1 auto; min-width: 0; height: 142px; padding: 12px 14px;
+    display: flex; flex-direction: column; justify-content: center; gap: 2px;
+    border-radius: 22px; background: var(--dz-card); box-shadow: 0 5px 0 var(--dz-card-edge);
+  }
+  .dz-title, .dz-artist, .dz-album { max-width: 100%; unicode-bidi: plaintext; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dz-title { font: 800 17px/24px var(--dz-font); color: var(--dz-ink); }
+  .dz-artist { display: flex; align-items: center; font: 800 13px/20px var(--dz-font); color: var(--dz-ink2); }
+  .dz-artist::before { color: var(--accent); }
+  .dz-album { font: 600 12px/18px var(--dz-font); color: var(--dz-ink3); }
+  .dz-artist:empty, .dz-album:empty { display: none; }
+  .dz-title::before, .dz-artist::before, .dz-album::before {
+    content: ""; display: inline-block; flex: 0 0 auto; width: 15px; height: 15px; margin-right: 7px; vertical-align: -2px; background: currentColor;
+    -webkit-mask: var(--dz-note) center / contain no-repeat; mask: var(--dz-note) center / contain no-repeat;
+  }
+  .dz-title::before { color: var(--accent); }
+  .dz-artist::before { width: 14px; height: 14px; -webkit-mask-image: var(--dz-ico-artist); mask-image: var(--dz-ico-artist); }
+  .dz-album::before { color: var(--accent); width: 14px; height: 14px; -webkit-mask-image: var(--dz-ico-album); mask-image: var(--dz-ico-album); }
+  .dz-rate { display: flex; align-items: center; gap: 1px; height: 20px; min-width: 0; min-height: 0; margin: 2px 0 0 -2px; top: 0;}
+  .dz-rate[hidden], .dz-rate:empty { display: none !important; }
+  .dz-rate .rate-star {
+    width: 18px; height: 18px; padding: 0; margin: 0; border: 0; cursor: pointer; font-size: 0; color: transparent;
+    background: var(--dz-line); -webkit-mask: var(--dz-star-mask) center / contain no-repeat; mask: var(--dz-star-mask) center / contain no-repeat;
+    transition: transform .15s cubic-bezier(.3, 1.8, .5, 1), background .1s ease;
+  }
+  .dz-rate .rate-star:hover { transform: scale(1.3) rotate(-10deg); }
+  .dz-rate .rate-star.on { background: #ffbe1f; }
+  .dz-rate .rate-star.pv-add { background: color-mix(in srgb, #ffbe1f 60%, var(--dz-line)); }
+  .dz-rate .rate-star.pv-remove { background: color-mix(in srgb, #ffbe1f 40%, var(--dz-line)); }
+  .dz-tags { display: flex; align-items: center; gap: 7px; height: 20px; min-width: 0; margin-top: 2px; font: 700 11px/20px var(--dz-font); color: var(--dz-ink3); }
+  .dz-tags > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dz-chip { flex-shrink: 0; padding: 0 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 800; letter-spacing: .04em; text-transform: uppercase; font-size: 10px; line-height: 18px; }
+  .dz-chip:empty { display: none; }
+
+  /* ---------------- the bee's speech bubble ---------------- */
+  .dz-talk { display: flex; align-items: center; gap: 8px; height: 42px; margin-top: 8px; flex-shrink: 0; min-width: 0; }
+  .dz-bee { flex: 0 0 34px; width: 34px; height: 34px; animation: dz-bob 2.5s ease-in-out infinite; animation-play-state: paused; filter: drop-shadow(0 3px 0 rgba(30, 70, 40, .15)); }
+  .dz-bubble { position: relative; flex: 1 1 auto; min-width: 0; height: 38px; border-radius: 19px; background: var(--dz-card); box-shadow: 0 4px 0 var(--dz-card-edge); }
+  .dz-bubble::before { content: ""; position: absolute; left: -5px; top: 15px; width: 12px; height: 12px; background: var(--dz-card); border-radius: 3px; transform: rotate(45deg); }
+  .dz-viz { position: absolute; inset: 6px 16px; cursor: pointer; overflow: hidden; border-radius: 10px; }
+  .dz-viz canvas { width: 100% !important; height: 100% !important; display: block; }
+  .dz-lyric {
+    --melo-lyric-nav-size: 24px;
+    --melo-lyric-nav-inset: 7px;
+    --melo-lyric-nav-bg: var(--accent-soft);
+    --melo-lyric-nav-bg-hover: color-mix(in srgb, var(--accent) 32%, transparent);
+    display: none; position: absolute; inset: 0; z-index: 3; padding: 0 38px; cursor: pointer; text-align: center; unicode-bidi: plaintext;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font: 800 14px/38px var(--dz-font); color: var(--dz-ink); border-radius: 19px;
+  }
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .dz-lyric { display: block; }
+  .dz-lyric.melo-lyric-empty, .dz-lyric:empty { display: none !important; }
+  .dz-lyric.melo-lyric-tick { animation: dz-pop .22s cubic-bezier(.3, 1.6, .5, 1) both; }
+  html.melo-show-playlist .dz-lyric, html.melo-show-lyrics .dz-lyric { display: none !important; }
+  html.melo-show-playlist .dz-viz, html.melo-show-lyrics .dz-viz { visibility: hidden; }
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .dz-bubble:has(.dz-lyric:not(.melo-lyric-empty):not(:empty)) .dz-viz { display: none; }
+  .melo-lyric-nav-btn { color: var(--accent) !important; border-radius: 50%; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .melo-lyric-nav-btn:disabled { opacity: .3; }
+
+  /* ---------------- seek: a vine with a daisy handle ---------------- */
+  .dz-seek { flex-shrink: 0; display: flex; align-items: center; gap: 10px; height: 34px; margin-top: 2px; padding: 0 4px; }
+  .dz-time { flex-shrink: 0; min-width: 32px; font: 800 11.5px/1 var(--dz-font); font-variant-numeric: tabular-nums; color: var(--dz-ink2); }
+  .dz-time.end { text-align: right; color: var(--dz-ink3); }
+  .dz-seekwrap { position: relative; flex: 1 1 auto; min-width: 0; height: 30px; }
+  .dz-range { -webkit-appearance: none; appearance: none; outline: none; cursor: pointer; margin: 0; background: transparent; }
+  .dz-seekwrap .dz-range.is-seek { position: absolute; inset: 0; width: 100%; height: 30px; }
+  .dz-range.is-seek::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--dz-vine) var(--progress, 0%), var(--track-bg) var(--progress, 0%)); }
+  .dz-range.is-seek::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--dz-vine) var(--progress, 0%), var(--track-bg) var(--progress, 0%)); }
+  .dz-range.is-seek::-webkit-slider-thumb {
+    -webkit-appearance: none; box-sizing: border-box; width: 14px; height: 14px; margin-top: -3px; border: 0; border-radius: 50%;
+    background: radial-gradient(circle, #ffc61a 0 34%, #fff 37%); box-shadow: 0 0 0 3px var(--accent), 0 3px 0 3px rgba(0, 0, 0, .13);
+    transition: transform .15s cubic-bezier(.3, 1.8, .5, 1);
+  }
+  .dz-range.is-seek:hover::-webkit-slider-thumb { transform: scale(1.15) rotate(20deg); }
+  .dz-range.is-seek:active::-webkit-slider-thumb { transform: scale(.92); }
+  .dz-range.is-seek::-moz-range-thumb { width: 14px; height: 14px; border: 3px solid var(--accent); border-radius: 50%; background: radial-gradient(circle, #ffc61a 0 34%, #fff 37%); }
+  [data-melo="waveform"] {
+    --melo-wave-played: var(--dz-vine);
+    --melo-wave-rest: color-mix(in srgb, var(--dz-ink) 26%, transparent);
+    display: none; position: absolute; z-index: 5; inset: 2px 0; cursor: pointer; touch-action: none;
+  }
+  html.melo-wave-on [data-melo="waveform"] { display: block; }
+  html.melo-wave-on #seekBar,
+  html.melo-wave-on [data-melo="seek"] { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; pointer-events: none !important; }
+
+  /* ---------------- controls (standing in the grass) ---------------- */
+  .dz-ctl { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .dz-btn {
+    position: relative; flex-shrink: 0; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; cursor: pointer;
+    border: 0; border-radius: 50%; background: var(--dz-btn); color: var(--dz-ink); box-shadow: 0 4px 0 var(--dz-btn-edge);
+    transition: transform .1s ease, box-shadow .1s ease, background .1s ease;
+  }
+  .dz-btn svg { width: 18px; height: 18px; }
+  .dz-btn.small { width: 34px; height: 34px; color: var(--dz-ink2); box-shadow: 0 3px 0 var(--dz-btn-edge); }
+  .dz-btn.small svg { width: 14px; height: 14px; }
+  .dz-btn:hover { transform: translateY(-1px); }
+  .dz-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--dz-btn-edge); }
+  .dz-btn.active { background: var(--accent); color: #fff; }
+  .dz-play { width: 60px; height: 60px; margin: 0 5px; background: var(--dz-sun); color: #4a3200; box-shadow: 0 5px 0 #e2a900; }
+  .dz-play svg { width: 24px; height: 24px; }
+  .dz-play:hover { background: #ffdb6b; }
+  .dz-play:active, body:has([data-melo="pause-icon"][style*="block"]) .dz-play { transform: translateY(3px); box-shadow: 0 2px 0 #e2a900; }
+
+  /* ---------------- footer ---------------- */
+  .dz-foot { flex-shrink: 0; display: flex; align-items: center; gap: 10px; height: 40px; min-width: 0; margin-top: 2px; color: var(--dz-gtext); }
+  .dz-wins { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin-left: auto; }
+  .dz-wbtn { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; cursor: pointer; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .16); color: var(--dz-gtext); opacity: .72; transition: background .12s ease, opacity .12s ease, transform .12s cubic-bezier(.3, 1.6, .5, 1); }
+  .dz-wbtn:hover { background: rgba(255, 255, 255, .34); opacity: 1; transform: translateY(-1px); }
+  .dz-wbtn:active { transform: scale(.9); }
+  .dz-wbtn svg { width: 13px; height: 13px; }
+
+  /* ---------------- volume: a little rainbow in the left corner ----------------
+     The slider itself is the rainbow (filled left to right), the puffy round key under it
+     shows the number and mutes. */
+  .dz-knob { position: absolute; left: 16px; bottom: -8px; z-index: 4; width: 60px; height: 60px; }
+  .dz-range.is-vol {
+    position: absolute; left: 0; top: 0; width: 60px; height: 48px; margin: 0;
+    background: radial-gradient(circle at 50% 30px, transparent 0 15px, #ff6b6b 15px 18px, #ffa94d 18px 21px, #ffd43b 21px 24px, #69db7c 24px 27px, #4dabf7 27px 30px, transparent 30.5px);
+    -webkit-mask-image: conic-gradient(from -120deg at 50% 30px, #000 0, #000 calc(var(--vol, 60%) * .6667), rgba(0, 0, 0, .2) calc(var(--vol, 60%) * .6667), rgba(0, 0, 0, .2) 66.67%, transparent 66.67%);
+    mask-image: conic-gradient(from -120deg at 50% 30px, #000 0, #000 calc(var(--vol, 60%) * .6667), rgba(0, 0, 0, .2) calc(var(--vol, 60%) * .6667), rgba(0, 0, 0, .2) 66.67%, transparent 66.67%);
+    transition: filter .15s ease;
+  }
+  .dz-knob:has(.dz-vol-ico.muted) .dz-range.is-vol { filter: grayscale(1) opacity(.5); }
+  .dz-range.is-vol::-webkit-slider-runnable-track { height: 48px; background: transparent; }
+  .dz-range.is-vol::-moz-range-track { height: 48px; background: transparent; }
+  .dz-range.is-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2px; height: 48px; border: 0; opacity: 0; }
+  .dz-range.is-vol::-moz-range-thumb { width: 2px; height: 48px; border: 0; opacity: 0; }
+  .dz-vol-ico { position: absolute; left: 15px; top: 15px; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; border-radius: 50%; background: var(--dz-btn); box-shadow: 0 3px 0 var(--dz-btn-edge); transition: transform .1s ease, box-shadow .1s ease, background .12s ease; }
+  .dz-vol-ico svg { display: none; }
+  .dz-vol-ico:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--dz-btn-edge); }
+  .dz-vol-ico.muted { background: #ff7a7a; box-shadow: 0 3px 0 #c94a4a; }
+  /* the "%" sign is drawn from a face shrunk to nothing, so only the digits remain and the grid centres them
+     whatever their count (1, 2 or 3 digits) */
+  @font-face { font-family: "dz-nopct"; src: local("Cascadia Mono"), local("Consolas"), local("Segoe UI"), local("Arial"), local("DejaVu Sans Mono"); size-adjust: 1%; unicode-range: U+25; }
+  .dz-pctclip { position: absolute; left: 15px; top: 15px; width: 30px; height: 30px; display: grid; place-items: center; pointer-events: none; font: 800 10px/1 "dz-nopct", "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace; letter-spacing: -.02em; color: var(--dz-ink); }
+  .dz-pct { white-space: nowrap; }
+  .dz-vol-ico.muted + .dz-pctclip { color: #fff; }
+  
+  /* ---------------- queue / lyrics sheet ---------------- */
+  .dz-panel {
+    display: none; position: absolute; left: 12px; right: 12px; top: 36px; height: 214px; z-index: 8;
+    overflow: hidden; border-radius: 22px; background: var(--dz-card);
+    box-shadow: 0 5px 0 var(--dz-card-edge), 0 16px 30px -12px rgba(30, 70, 100, .45);
+  }
+  html.melo-show-playlist .dz-panel, html.melo-show-lyrics .dz-panel { display: block; animation: dz-pop .22s cubic-bezier(.3, 1.4, .5, 1); }
+  .dz-embed { position: absolute; inset: 0; overflow: auto; padding: 8px; display: none !important; font-size: 13px; }
+  html.melo-show-playlist [data-melo="embedded-playlist"],
+  html.melo-show-lyrics [data-melo="embedded-lyrics"] { display: block !important; }
+  html.melo-show-lyrics [data-melo="embedded-playlist"] { display: none !important; }
+  .dz-embed .embedded-playlist, .dz-embed .embedded-lyrics { height: 100% !important; min-height: 100%; }
+  .dz-embed .embedded-playlist-row { position: relative; border-radius: 14px; padding: 5px 12px; gap: 10px; color: var(--dz-ink); font-weight: 600; }
+  .dz-embed .embedded-playlist-row:hover { background: var(--dz-hover); }
+  .dz-embed .embedded-playlist-row.active { background: var(--accent-soft); }
+  .dz-embed .embedded-playlist-row.active .t-title { color: var(--accent); font-weight: 800; }
+  .dz-embed .embedded-playlist-mini .t-title { color: var(--dz-ink); }
+  .dz-embed .track-cover-mini { border-radius: 50%; }
+  .dz-embed .embedded-playlist-empty { color: var(--dz-ink3); padding: 24px 8px; text-align: center; font-weight: 700; }
+  .dz-embed .embedded-lyrics-title { display: none; }
+  .dz-embed .lyric-line { font-family: var(--dz-font); font-size: 14px; font-weight: 700; line-height: 1.6; padding: 3px 12px; border-radius: 12px; color: var(--dz-ink3); transform: none !important; text-shadow: none; unicode-bidi: plaintext; text-align: center; }
+  .dz-embed .lyric-line:hover { color: var(--dz-ink); background: var(--dz-hover); }
+  .dz-embed .lyric-line.passed { color: var(--dz-ink2); opacity: .7; }
+  .dz-embed .lyric-line.active { font-size: 16px; font-weight: 800; color: var(--accent); }
+  .dz-embed .embedded-lyrics:empty::after { content: "No synced lyrics for this track"; display: block; padding: 24px 8px; text-align: center; font: 700 13px var(--dz-font); color: var(--dz-ink3); }
+  .dz-embed, .dz-embed .embedded-playlist, .dz-embed .embedded-lyrics { scrollbar-width: thin; scrollbar-color: var(--dz-line) transparent; }
+  .dz-embed::-webkit-scrollbar, .dz-embed .embedded-playlist::-webkit-scrollbar, .dz-embed .embedded-lyrics::-webkit-scrollbar { width: 7px; }
+  .dz-embed::-webkit-scrollbar-track, .dz-embed .embedded-playlist::-webkit-scrollbar-track, .dz-embed .embedded-lyrics::-webkit-scrollbar-track { background: transparent; margin: 8px 0; }
+  .dz-embed::-webkit-scrollbar-thumb, .dz-embed .embedded-playlist::-webkit-scrollbar-thumb, .dz-embed .embedded-lyrics::-webkit-scrollbar-thumb { background: var(--dz-ink3); border-radius: 999px; min-height: 22px; }
+
+  :root {
+    --dz-ico-artist: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.600' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4.500 21c.8-4.200 4-6.500 7.500-6.500s6.700 2.300 7.500 6.500'/%3E%3C/svg%3E");
+    --dz-ico-album: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.600' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='2.600'/%3E%3C/svg%3E");
+    --dz-star-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.800l2.900 6 6.600.9-4.800 4.600 1.200 6.500L12 17.600 6.100 20.800l1.200-6.500L2.500 9.700l6.600-.9z' fill='%23000' stroke='%23000' stroke-width='2.400' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --dz-note: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 3v11.300A3.500 3.500 0 1 0 11 17.500V8h7V3z' fill='%23000'/%3E%3C/svg%3E");
+  }
+  @keyframes dz-spin { to { transform: rotate(360deg); } }
+  @keyframes dz-drift { from { translate: 0 0; } to { translate: 560px 0; } }
+  @keyframes dz-bob { 0%, 100% { transform: translateY(2px) rotate(-3deg); } 50% { transform: translateY(-3px) rotate(3deg); } }
+  @keyframes dz-pop { from { opacity: 0; transform: scale(.94) translateY(4px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .dz-cloud, .dz-petals, .dz-bee, .dz-lyric, .dz-panel, .dz-btn, .dz-wbtn { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body data-window-width="380" data-window-height="400" data-min-width="380" data-min-height="400" data-max-width="380" data-max-height="400" data-resizable="false">
+<div id="melo-player">
+
+  <div class="dz-stars" aria-hidden="true"></div>
+  <div class="dz-cloud c1" aria-hidden="true"></div>
+  <div class="dz-cloud c2" aria-hidden="true"></div>
+  <div class="dz-grass" aria-hidden="true"></div>
+
+  <header class="dz-bar" data-tauri-drag-region>
+    <div class="dz-menu">
+      <input type="checkbox" id="dz-menu-chk" class="dz-chk" aria-label="Menu">
+      <label for="dz-menu-chk" class="dz-brand" title="Menu"><i></i><span>Melo</span></label>
+      <label for="dz-menu-chk" class="dz-scrim" aria-hidden="true"></label>
+      <div class="dz-pop">
+        <label for="dz-menu-chk" role="menuitem" data-melo="add-files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 12v6M9 15h6"/></svg>
+          Add files
+        </label>
+        <label for="dz-menu-chk" role="menuitem" data-melo="add-folder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Add folder
+        </label>
+        <label for="dz-menu-chk" role="menuitem" data-melo="theme-toggle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          Day / night
+        </label>
+      </div>
+    </div>
+    <button type="button" data-melo="toggle-embedded-playlist" title="Queue" aria-label="Queue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M8 9h8M8 12.500h8M8 16h5"/></svg></button>
+    <button type="button" data-melo="toggle-embedded-lyrics" title="Lyrics" aria-label="Lyrics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg></button>
+    <span class="dz-sep" aria-hidden="true"></span>
+    <button type="button" class="cap" data-melo="minimize" title="Minimize" aria-label="minimize">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h18"/></svg>
+    </button>
+    <button type="button" class="cap close" data-melo="close" title="Close" aria-label="close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l16 16M20 4L4 20"/></svg>
+    </button>
+  </header>
+
+  <div class="dz-stage">
+    <div class="dz-flower">
+      <div class="dz-petals"></div>
+      <div class="dz-cover">
+        <img data-melo="cover" alt="" style="display:none" />
+        <div class="dz-face" data-melo="cover-fallback"><b></b><b></b><i></i></div>
+      </div>
+    </div>
+    <div class="dz-card">
+      <div class="dz-title" data-melo="title">Nothing playing</div>
+      <div class="dz-artist" data-melo="artist">Add some music</div>
+      <div class="dz-album" data-melo="album"></div>
+      <div class="dz-rate" id="trackRating" data-melo="rating" role="radiogroup" aria-label="Rating"></div>
+      <div class="dz-tags">
+        <span class="dz-chip" data-melo="codec"></span>
+        <span data-melo="specs"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="dz-talk">
+    <svg class="dz-bee" viewBox="0 0 40 40" aria-hidden="true">
+      <ellipse cx="22" cy="10.500" rx="6" ry="4.200" fill="#fff" opacity=".9" transform="rotate(-20 22 10.500)"/>
+      <ellipse cx="29" cy="11.500" rx="5" ry="3.600" fill="#fff" opacity=".8" transform="rotate(15 29 11.500)"/>
+      <ellipse cx="21" cy="23" rx="14" ry="10.500" fill="#ffc61a"/>
+      <path d="M20 13.500v19M26.500 14v18" stroke="#3a2a10" stroke-width="3.400" stroke-linecap="round"/>
+      <circle cx="11.500" cy="21" r="1.800" fill="#3a2a10"/>
+      <path d="M9.800 25.500q2 1.800 4 0" stroke="#3a2a10" fill="none" stroke-width="1.500" stroke-linecap="round"/>
+      <path d="M35 23.500l3.500 1.500" stroke="#3a2a10" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <div class="dz-bubble">
+      <div class="dz-viz" data-melo="visualizer" data-bars="40"></div>
+      <div class="dz-lyric" data-melo="current-lyric" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <div class="dz-seek">
+    <span class="dz-time start" data-melo="current-time">0:00</span>
+    <div class="dz-seekwrap">
+      <input class="dz-range is-seek" type="range" min="0" max="100" value="0" data-melo="seek" aria-label="Seek" />
+      <div data-melo="waveform"></div>
+    </div>
+    <span class="dz-time end" data-melo="duration">0:00</span>
+  </div>
+
+  <div class="dz-ctl">
+    <button class="dz-btn small" type="button" data-melo="shuffle" title="Shuffle">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20l8-8M21 3l-8 8M16 21h5v-5M4 4l5 5M9 15l-5 5"/></svg>
+    </button>
+    <button class="dz-btn" type="button" data-melo="prev" title="Previous">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2.400v12H6zm4.200 6 8.300 6V6z"/></svg>
+    </button>
+    <button class="dz-btn dz-play" type="button" data-melo="play" title="Play / Pause">
+      <svg data-melo="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      <svg data-melo="pause-icon" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+    </button>
+    <button class="dz-btn" type="button" data-melo="stop" title="Stop">
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>
+    </button>
+    <button class="dz-btn" type="button" data-melo="next" title="Next">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="m5.500 18 8.300-6-8.300-6v12zM15.600 6v12H18V6h-2.400z"/></svg>
+    </button>
+    <button class="dz-btn small" type="button" data-melo="repeat" title="Repeat">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+    </button>
+  </div>
+
+  <div class="dz-knob">
+    <input class="dz-range is-vol" type="range" min="0" max="100" value="60" data-melo="volume" aria-label="Volume" />
+    <span class="dz-vol-ico" data-melo="volume-icon" title="Mute"></span>
+    <span class="dz-pctclip"><span class="dz-pct" data-melo="volume-pct">60%</span></span>
+  </div>
+
+  <footer class="dz-foot">
+    <div class="dz-wins">
+      <button type="button" class="dz-wbtn" data-melo="toggle-library" title="Library" aria-label="Library">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg>
+      </button>
+      <button type="button" class="dz-wbtn" data-melo="toggle-playlist" title="Queue window" aria-label="Queue window">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6M12 12H3M16 6H3M12 18H3"/><circle cx="18.500" cy="18" r="2.500"/></svg>
+      </button>
+      <button type="button" class="dz-wbtn" data-melo="toggle-eq" title="Equalizer" aria-label="Equalizer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/></svg>
+      </button>
+      <button type="button" class="dz-wbtn" data-melo="toggle-lyrics" title="Lyrics window" aria-label="Lyrics window">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5h12v14H4zM16 8h4v8h-4"/></svg>
+      </button>
+      <button type="button" class="dz-wbtn" data-melo="toggle-settings" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.400 15a1.700 1.700 0 0 0 .34 1.880l-2.860 2.860A1.700 1.700 0 0 0 15 19.400 1.700 1.700 0 0 0 14 21h-4a1.700 1.700 0 0 0-1-1.600 1.700 1.700 0 0 0-1.880.34l-2.860-2.860A1.700 1.700 0 0 0 4.600 15 1.700 1.700 0 0 0 3 14v-4a1.700 1.700 0 0 0 1.600-1 1.700 1.700 0 0 0-.34-1.880l2.860-2.860A1.700 1.700 0 0 0 9 4.600 1.700 1.700 0 0 0 10 3h4a1.700 1.700 0 0 0 1 1.600 1.700 1.700 0 0 0 1.880-.34l2.860 2.860A1.700 1.700 0 0 0 19.400 9 1.700 1.700 0 0 0 21 10v4a1.700 1.700 0 0 0-1.600 1z"/></svg>
+      </button>
+    </div>
+  </footer>
+
+  <div class="dz-panel">
+    <div class="dz-embed" data-melo="embedded-playlist"></div>
+    <div class="dz-embed" data-melo="embedded-lyrics"></div>
+  </div>
+
+</div>
+</body>
+</html>

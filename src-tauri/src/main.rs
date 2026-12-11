@@ -93,6 +93,23 @@ const DEFAULT_SKIN_STROLL: &str = include_str!("../../skins/Stroll.html");
 const DEFAULT_SKIN_CASSETTE: &str = include_str!("../../skins/cassette.html");
 const DEFAULT_SKIN_TICKET: &str = include_str!("../../skins/ticket.html");
 const DEFAULT_SKIN_TUNER: &str = include_str!("../../skins/tuner.html");
+// Sixteen more bundled skins.
+const DEFAULT_SKIN_AIRMAIL: &str = include_str!("../../skins/Airmail.html");
+const DEFAULT_SKIN_CARNIVAL: &str = include_str!("../../skins/Carnival.html");
+const DEFAULT_SKIN_DAISY: &str = include_str!("../../skins/Daisy.html");
+const DEFAULT_SKIN_FLUENT_SPECTRUM: &str = include_str!("../../skins/Fluent Spectrum.html");
+const DEFAULT_SKIN_FLUENT_TILES_SPECTRUM: &str = include_str!("../../skins/Fluent Tiles Spectrum.html");
+const DEFAULT_SKIN_FLUENT_TILES: &str = include_str!("../../skins/Fluent Tiles.html");
+const DEFAULT_SKIN_FLUENT: &str = include_str!("../../skins/Fluent.html");
+const DEFAULT_SKIN_HORIZON: &str = include_str!("../../skins/Horizon.html");
+const DEFAULT_SKIN_MIXTAPE: &str = include_str!("../../skins/Mixtape.html");
+const DEFAULT_SKIN_MOONRISE: &str = include_str!("../../skins/Moonrise.html");
+const DEFAULT_SKIN_NIMBUS: &str = include_str!("../../skins/Nimbus.html");
+const DEFAULT_SKIN_NUGGET: &str = include_str!("../../skins/Nugget.html");
+const DEFAULT_SKIN_POCKET_ARCADE: &str = include_str!("../../skins/Pocket Arcade.html");
+const DEFAULT_SKIN_TOYPIANO: &str = include_str!("../../skins/ToyPiano.html");
+const DEFAULT_SKIN_JINGLE: &str = include_str!("../../skins/jingle.html");
+const DEFAULT_SKIN_SNAILPACE: &str = include_str!("../../skins/snailpace.html");
 
 /// Every skin shipped in `skins/` (the guide is handled separately). They are
 /// written into the user's skins folder when missing — see
@@ -132,6 +149,22 @@ const BUNDLED_SKINS: &[(&str, &str)] = &[
     ("cassette.html", DEFAULT_SKIN_CASSETTE),
     ("ticket.html", DEFAULT_SKIN_TICKET),
     ("tuner.html", DEFAULT_SKIN_TUNER),
+    ("Airmail.html", DEFAULT_SKIN_AIRMAIL),
+    ("Carnival.html", DEFAULT_SKIN_CARNIVAL),
+    ("Daisy.html", DEFAULT_SKIN_DAISY),
+    ("Fluent Spectrum.html", DEFAULT_SKIN_FLUENT_SPECTRUM),
+    ("Fluent Tiles Spectrum.html", DEFAULT_SKIN_FLUENT_TILES_SPECTRUM),
+    ("Fluent Tiles.html", DEFAULT_SKIN_FLUENT_TILES),
+    ("Fluent.html", DEFAULT_SKIN_FLUENT),
+    ("Horizon.html", DEFAULT_SKIN_HORIZON),
+    ("Mixtape.html", DEFAULT_SKIN_MIXTAPE),
+    ("Moonrise.html", DEFAULT_SKIN_MOONRISE),
+    ("Nimbus.html", DEFAULT_SKIN_NIMBUS),
+    ("Nugget.html", DEFAULT_SKIN_NUGGET),
+    ("Pocket Arcade.html", DEFAULT_SKIN_POCKET_ARCADE),
+    ("ToyPiano.html", DEFAULT_SKIN_TOYPIANO),
+    ("jingle.html", DEFAULT_SKIN_JINGLE),
+    ("snailpace.html", DEFAULT_SKIN_SNAILPACE),
 ];
 
 // ---- Helpers ----
@@ -466,6 +499,22 @@ fn ensure_default_skins_on_disk(skins_dir: &Path) {
         ("cassette.html", DEFAULT_SKIN_CASSETTE),
         ("ticket.html", DEFAULT_SKIN_TICKET),
         ("tuner.html", DEFAULT_SKIN_TUNER),
+        ("Airmail.html", DEFAULT_SKIN_AIRMAIL),
+        ("Carnival.html", DEFAULT_SKIN_CARNIVAL),
+        ("Daisy.html", DEFAULT_SKIN_DAISY),
+        ("Fluent Spectrum.html", DEFAULT_SKIN_FLUENT_SPECTRUM),
+        ("Fluent Tiles Spectrum.html", DEFAULT_SKIN_FLUENT_TILES_SPECTRUM),
+        ("Fluent Tiles.html", DEFAULT_SKIN_FLUENT_TILES),
+        ("Fluent.html", DEFAULT_SKIN_FLUENT),
+        ("Horizon.html", DEFAULT_SKIN_HORIZON),
+        ("Mixtape.html", DEFAULT_SKIN_MIXTAPE),
+        ("Moonrise.html", DEFAULT_SKIN_MOONRISE),
+        ("Nimbus.html", DEFAULT_SKIN_NIMBUS),
+        ("Nugget.html", DEFAULT_SKIN_NUGGET),
+        ("Pocket Arcade.html", DEFAULT_SKIN_POCKET_ARCADE),
+        ("ToyPiano.html", DEFAULT_SKIN_TOYPIANO),
+        ("jingle.html", DEFAULT_SKIN_JINGLE),
+        ("snailpace.html", DEFAULT_SKIN_SNAILPACE),
     ] {
         let f = skins_dir.join(fname);
         if !f.exists() {

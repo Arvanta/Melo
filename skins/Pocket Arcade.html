@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Melo — Pocket Arcade</title>
+<style>
+  /* ------------------------------------------------------------------
+     POCKET ARCADE — Melo as a chunky little handheld game console.
+     The plastic shell, the LCD and the artwork-tinted keys all follow the
+     app's accent colour, so every album gets its own console colour.
+       · LCD: cover, title / artist / album, stars, codec + a "dialogue box"
+         for the synced lyric line (the visualizer lives in the same strip)
+       · D-pad: ◀ previous  ▶ next  ▲ shuffle  ▼ repeat
+       · centre key = Play / Pause (it sinks in while the music plays), pill = Stop
+       · Segmented "health bar" seek, volume slider and the five window
+         buttons as tiny rubber keys. HTML/CSS only. Window: 380 x 400.
+     ------------------------------------------------------------------ */
+  :root,
+  :root[data-theme="light"],
+  [data-theme="light"] {
+    --pa-shell: color-mix(in srgb, var(--accent) 13%, #efe9da);
+    --pa-edge: color-mix(in srgb, var(--pa-shell) 72%, #000);
+    --pa-text: #3a3944;
+    --pa-text2: #6b6a76;
+    --pa-engrave: color-mix(in srgb, var(--pa-shell) 58%, #000);
+    --pa-bezel: #363948;
+    --pa-bezel-text: #aab0c4;
+    --pa-lcd: color-mix(in srgb, var(--accent) 17%, #dde7cf);
+    --pa-ink: color-mix(in srgb, var(--accent) 38%, #0c1810);
+    --pa-ink-soft: color-mix(in srgb, var(--pa-ink) 32%, transparent);
+    --pa-glow: none;
+    --pa-key: #3c3f4f;
+    --pa-key-hi: #4d5166;
+    --pa-key-ink: #eceef6;
+    --pa-on: #ffffff;
+    --pa-hover: rgba(40, 40, 60, .08);
+    --pa-shadow: 0 18px 40px -14px rgba(30, 25, 50, .5);
+    --accent: #0f6cbd;
+    --accent-hover: #2a7fcb;
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 40%, transparent);
+    --visualizer: var(--pa-ink);
+    --track-bg: color-mix(in srgb, var(--pa-shell) 70%, #000);
+  }
+  :root[data-theme="dark"],
+  [data-theme="dark"] {
+    --pa-shell: color-mix(in srgb, var(--accent) 13%, #2b2833);
+    --pa-edge: color-mix(in srgb, var(--pa-shell) 60%, #000);
+    --pa-text: #e7e6ef;
+    --pa-text2: #a9a8b6;
+    --pa-engrave: color-mix(in srgb, var(--pa-shell) 62%, #fff);
+    --pa-bezel: #121319;
+    --pa-bezel-text: #757a8e;
+    --pa-lcd: color-mix(in srgb, var(--accent) 13%, #0a1411);
+    --pa-ink: color-mix(in srgb, var(--accent) 72%, #fff);
+    --pa-ink-soft: color-mix(in srgb, var(--pa-ink) 30%, transparent);
+    --pa-glow: 0 0 7px color-mix(in srgb, var(--accent) 55%, transparent);
+    --pa-key: #17181f;
+    --pa-key-hi: #262832;
+    --pa-key-ink: #d3d6e3;
+    --pa-on: #0a1118;
+    --pa-hover: rgba(255, 255, 255, .08);
+    --pa-shadow: 0 18px 40px -14px rgba(0, 0, 0, .9);
+    --accent: #6cb8ff;
+    --accent-hover: #86c6ff;
+    --accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+    --visualizer: var(--pa-ink);
+    --track-bg: color-mix(in srgb, var(--pa-shell) 60%, #000);
+  }
+  * { box-sizing: border-box; }
+
+  body:not(.tauri-main):has(#melo-player) {
+    min-height: 100vh; margin: 0; padding: 24px;
+    display: grid; place-items: center; overflow: hidden;
+    background: #7b6f8f; color: var(--pa-text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  
+  #playerCard > header > div > label.pa-brand > span {
+    margin-top: 3px;
+  }
+
+  /* ---------------- window = the console shell ---------------- */
+  #melo-player,
+  body.tauri-main .player-card,
+  body.custom-skin-active .player-card {
+    width: 380px; height: 400px; min-width: 380px; min-height: 400px;
+    margin: 0; padding: 0 12px 10px;
+    position: relative; overflow: hidden;
+    display: flex; flex-direction: column; gap: 6px;
+    border-radius: 16px 16px 58px 16px;
+    color: var(--pa-text);
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, .22), transparent 22%),
+      var(--pa-shell);
+    box-shadow: inset 0 0 0 1px var(--pa-edge), inset 0 -4px 0 var(--pa-edge), var(--pa-shadow);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    --pa-mono: "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+  }
+  body.tauri-main .player-card {
+    width: 100% !important; height: 100vh !important;
+    min-height: 0 !important; max-height: 100vh !important;
+    border-radius: 16px 16px 58px 16px !important;
+    box-shadow: inset 0 0 0 1px var(--pa-edge), inset 0 -4px 0 var(--pa-edge) !important;
+  }
+  .pa-bar > button, .pa-bar .pa-menu, .pa-viz, .pa-lyric, .pa-panel, .pa-seek input, .pa-seek [data-melo="waveform"],
+  .pa-key, .pa-dkey, .pa-knob input, .pa-vol-ico, .pa-wbtn, .pa-rate { -webkit-app-region: no-drag; }
+  button:focus-visible, [data-melo]:focus-visible { outline: 2px solid var(--pa-text); outline-offset: 2px; box-shadow: 0 0 0 4px var(--accent); }
+
+  /* ---------------- title bar ---------------- */
+  .pa-bar { position: relative; z-index: 12; display: flex; align-items: center; gap: 2px; height: 28px; margin: 0 -12px; padding: 0 0 0 12px; min-width: 0; flex-shrink: 0; }
+  .pa-menu { position: relative; display: flex; align-items: center; margin-right: auto; }
+  .pa-brand { appearance: none; border: 0; background: transparent; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 7px; height: 24px; padding: 0 8px 0 2px; border-radius: 8px; font: 800 11.5px/1 var(--pa-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--pa-text); }
+  .pa-brand:hover { background: var(--pa-hover); }
+  .pa-brand i { position: relative; width: 17px; height: 17px; border-radius: 5px; background: var(--accent); box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 55%, #000); transition: transform .15s cubic-bezier(.3, 1.8, .5, 1); }
+  .pa-brand i::after { content: ""; position: absolute; inset: 0; background: var(--pa-on); -webkit-mask: var(--pa-note) center / 66% no-repeat; mask: var(--pa-note) center / 66% no-repeat; }
+  .pa-brand:active i { transform: translateY(2px); }
+  .pa-pop {
+    position: absolute; top: calc(100% - 1px); left: 0; z-index: 30;
+    min-width: 172px; padding: 5px; flex-direction: column; gap: 2px;
+    border-radius: 12px; background: var(--pa-bezel);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 14px 28px -8px rgba(10, 10, 25, .55);
+  }
+  /* Click-to-open menu without script: hidden checkbox keeps the state, the brand is its label
+     (click again = close), a transparent full-window label behind the list closes it on any outside
+     click, and the items are labels too, so choosing one runs its action AND closes the menu. */
+  .pa-chk { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+  .pa-scrim { display: none; position: fixed; inset: 0; z-index: 29; cursor: default; -webkit-app-region: no-drag; }
+  .pa-chk:checked ~ .pa-scrim { display: block; }
+  .pa-chk:focus-visible ~ .pa-brand { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .pa-pop { display: flex; visibility: hidden; opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity .12s ease, transform .12s ease, visibility 0s .14s; }
+  .pa-chk:checked ~ .pa-pop { visibility: visible; opacity: 1; transform: none; pointer-events: auto; transition-delay: 0s; }
+  .pa-pop label {
+    display: flex; align-items: center; gap: 10px; width: 100%; height: 33px; padding: 0 10px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--pa-key-ink); cursor: pointer; text-align: left; font: 500 12.5px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  .pa-pop label:hover { background: rgba(255, 255, 255, .1); }
+  .pa-pop label:active { background: rgba(255, 255, 255, .16); }
+  .pa-pop svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--accent); }
+  .pa-bar > button {
+    width: 30px; height: 26px; padding: 0; flex-shrink: 0; display: grid; place-items: center; cursor: pointer;
+    border: 0; border-radius: 8px; background: transparent; color: var(--pa-text2); transition: background .1s ease;
+  }
+  .pa-bar > button:hover { background: var(--pa-hover); color: var(--pa-text); }
+  .pa-bar > button:active { background: var(--pa-hover); transform: translateY(1px); }
+  .pa-bar > button svg { width: 14px; height: 14px; }
+  .pa-bar .pa-sep { width: 1px; height: 14px; margin: 0 6px; background: var(--pa-engrave); opacity: .5; flex-shrink: 0; }
+  .pa-bar > button.cap { width: 40px; height: 28px; border-radius: 0; }
+  .pa-bar > button.cap svg { width: 11px; height: 11px; }
+  .pa-bar > button.close { border-radius: 0 16px 0 0; }
+  .pa-bar > button.close:hover { background: #d13438; color: #fff; }
+  html.melo-show-playlist [data-melo="toggle-embedded-playlist"],
+  html.melo-show-lyrics [data-melo="toggle-embedded-lyrics"] { background: var(--accent); color: var(--pa-on); }
+
+  /* ---------------- bezel + LCD ---------------- */
+  .pa-bezel {
+    position: relative; flex-shrink: 0; height: 190px; padding: 6px 12px 12px;
+    display: flex; flex-direction: column; gap: 4px;
+    border-radius: 12px 12px 34px 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--pa-bezel) 88%, #fff), var(--pa-bezel) 30%);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, .07), 0 2px 0 var(--pa-edge), 0 6px 10px -6px rgba(20, 15, 40, .5);
+  }
+  .pa-strip { display: flex; align-items: center; gap: 6px; height: 14px; flex-shrink: 0; font: 700 8px/1 var(--pa-mono); letter-spacing: .16em; text-transform: uppercase; color: var(--pa-bezel-text); }
+  .pa-led { width: 7px; height: 7px; border-radius: 50%; background: #5b4348; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .5); transition: background .2s ease, box-shadow .2s ease; }
+  body:has([data-melo="pause-icon"][style*="block"]) .pa-led { background: #ff4d5e; box-shadow: 0 0 6px 1px rgba(255, 77, 94, .85); }
+  .pa-state::before { content: "\25A0  Stopped"; }
+  body:has([data-melo="pause-icon"][style*="block"]) .pa-state::before { content: "\25B6  Playing"; color: var(--pa-key-ink); }
+  .pa-strip .pa-stereo { margin-left: auto; }
+
+  .pa-lcd {
+    position: relative; flex: 1 1 auto; min-height: 0; padding: 8px 10px 8px; display: flex; flex-direction: column; gap: 6px; overflow: hidden;
+    border-radius: 6px; background: var(--pa-lcd); color: var(--pa-ink); text-shadow: var(--pa-glow);
+    box-shadow: inset 0 3px 8px rgba(0, 0, 0, .28), inset 0 0 0 1px rgba(0, 0, 0, .25);
+  }
+  .pa-lcd::after { content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .06) 0 1px, transparent 1px 3px); }
+  .pa-main { display: flex; gap: 10px; height: 94px; flex-shrink: 0; min-width: 0; }
+  .pa-cover { position: relative; flex: 0 0 88px; width: 88px; height: 88px; align-self: center; border-radius: 5px; overflow: hidden; background: var(--pa-ink); box-shadow: 0 0 0 2px var(--pa-ink); }
+  .pa-cover img { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pa-face {
+    position: absolute; inset: 0; display: grid; place-items: center; color: var(--pa-lcd);
+    background: radial-gradient(color-mix(in srgb, var(--pa-lcd) 45%, transparent) 1px, transparent 1.3px) 0 0 / 4px 4px, var(--pa-ink);
+  }
+  .pa-face svg { width: 46%; height: 46%; }
+
+  .pa-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; font-family: var(--pa-mono); }
+  .pa-title, .pa-artist, .pa-album { max-width: 100%; unicode-bidi: plaintext; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pa-title { font-size: 14px; line-height: 20px; font-weight: 800; letter-spacing: -.01em; }
+  .pa-artist { font-size: 12px; line-height: 16px; font-weight: 700; }
+  .pa-album { font-size: 11px; line-height: 15px; font-weight: 500; opacity: .78; }
+  .pa-artist:empty, .pa-album:empty { display: none; }
+  .pa-title::before, .pa-artist::before, .pa-album::before, .pa-tags > span[data-melo="specs"]::before {
+    content: ""; display: inline-block; flex-shrink: 0; background: currentColor; vertical-align: -2px;
+    -webkit-mask: var(--pa-note) center / contain no-repeat; mask: var(--pa-note) center / contain no-repeat;
+  }
+  .pa-title::before { width: 13px; height: 13px; margin-right: 6px; vertical-align: -1px; }
+  .pa-artist::before, .pa-album::before { width: 12px; height: 12px; margin-right: 6px; -webkit-mask-image: var(--pa-ico-artist); mask-image: var(--pa-ico-artist); }
+  .pa-album::before { -webkit-mask-image: var(--pa-ico-album); mask-image: var(--pa-ico-album); }
+  .pa-tags > span[data-melo="specs"]::before { width: 11px; height: 11px; margin-right: 5px; -webkit-mask-image: var(--pa-ico-wave); mask-image: var(--pa-ico-wave); }
+  .pa-tags > span[data-melo="specs"]:empty::before { display: none; }
+  .pa-rate { display: flex; align-items: center; gap: 2px; height: 16px; min-width: 0; min-height: 0; top: -3px;}
+  .pa-rate[hidden], .pa-rate:empty { display: none !important; }
+  .pa-rate .rate-star {
+    width: 14px; height: 14px; padding: 0; margin: 0; border: 0; cursor: pointer; font-size: 0; color: transparent;
+    background: var(--pa-ink-soft); -webkit-mask: var(--pa-star) center / contain no-repeat; mask: var(--pa-star) center / contain no-repeat;
+    transition: transform .12s cubic-bezier(.3, 1.8, .5, 1), background .1s ease;
+  }
+  .pa-rate .rate-star:hover { transform: scale(1.25) rotate(-8deg); }
+  .pa-rate .rate-star.on { background: var(--pa-ink); }
+  .pa-rate .rate-star.pv-add { background: color-mix(in srgb, var(--pa-ink) 60%, transparent); }
+  .pa-rate .rate-star.pv-remove { background: color-mix(in srgb, var(--pa-ink) 40%, transparent); }
+  .pa-tags { display: flex; align-items: center; gap: 6px; height: 15px; min-width: 0; font-size: 10.5px; line-height: 15px; font-weight: 600; }
+  .pa-tags > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+  .pa-chip { flex-shrink: 0; padding: 0 5px; border-radius: 3px; background: var(--pa-ink); color: var(--pa-lcd); text-shadow: none; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; font-size: 9px; line-height: 14px; opacity: 1 !important; }
+  .pa-chip:empty { display: none; }
+
+  /* lyric "dialogue box" (visualizer shares the strip) */
+  .pa-vizrow { position: relative; flex: 0 0 36px; height: 36px; margin-top: auto; }
+  .pa-viz { position: absolute; inset: 0; cursor: pointer; overflow: hidden; border-radius: 5px; box-shadow: inset 0 0 0 2px var(--pa-ink-soft); }
+  .pa-viz canvas { width: 100% !important; height: 100% !important; display: block; }
+  .pa-lyric {
+    --melo-lyric-nav-size: 20px;
+    --melo-lyric-nav-inset: 5px;
+    --melo-lyric-nav-bg: var(--pa-ink-soft);
+    --melo-lyric-nav-bg-hover: color-mix(in srgb, var(--pa-ink) 45%, transparent);
+    display: none; position: absolute; inset: 0; z-index: 3; padding: 0 32px; cursor: pointer; text-align: center; unicode-bidi: plaintext;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font: 600 12.5px/36px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--pa-ink);
+    border-radius: 5px; background: var(--pa-lcd); box-shadow: inset 0 0 0 2px var(--pa-ink);
+  }
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .pa-lyric { display: block; }
+  .pa-lyric.melo-lyric-empty, .pa-lyric:empty { display: none !important; }
+  .pa-lyric.melo-lyric-tick { animation: pa-line .16s ease-out both; }
+  html.melo-show-playlist .pa-lyric, html.melo-show-lyrics .pa-lyric { display: none !important; }
+  html.melo-show-playlist .pa-viz, html.melo-show-lyrics .pa-viz { visibility: hidden; }
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .pa-vizrow:has(.pa-lyric:not(.melo-lyric-empty):not(:empty)) .pa-viz { display: none; }
+  .melo-lyric-nav-btn { color: var(--pa-ink) !important; border-radius: 4px; -webkit-backdrop-filter: none; backdrop-filter: none; text-shadow: none; }
+  .melo-lyric-nav-btn:disabled { opacity: .3; }
+
+  /* ---------------- seek "health bar" ---------------- */
+  .pa-seek { flex-shrink: 0; display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 4px; }
+  .pa-time { flex-shrink: 0; min-width: 32px; font: 800 11px/1 var(--pa-mono); font-variant-numeric: tabular-nums; color: var(--pa-text); }
+  .pa-time.end { text-align: right; color: var(--pa-text2); }
+  .pa-seekwrap { position: relative; flex: 1 1 auto; min-width: 0; height: 26px; }
+  .pa-range { -webkit-appearance: none; appearance: none; outline: none; cursor: pointer; margin: 0; background: transparent; }
+  .pa-seekwrap .pa-range.is-seek { position: absolute; inset: 0; width: 100%; height: 26px; }
+  .pa-range.is-seek::-webkit-slider-runnable-track {
+    height: 12px; border-radius: 4px;
+    background: repeating-linear-gradient(90deg, transparent 0 7px, var(--pa-shell) 7px 9px), linear-gradient(to right, var(--accent) var(--progress, 0%), var(--track-bg) var(--progress, 0%));
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .25);
+  }
+  .pa-range.is-seek::-moz-range-track {
+    height: 12px; border-radius: 4px;
+    background: repeating-linear-gradient(90deg, transparent 0 7px, var(--pa-shell) 7px 9px), linear-gradient(to right, var(--accent) var(--progress, 0%), var(--track-bg) var(--progress, 0%));
+  }
+  .pa-range.is-seek::-webkit-slider-thumb {
+    -webkit-appearance: none; box-sizing: border-box; width: 10px; height: 22px; margin-top: -5px; border: 2px solid var(--pa-shell); border-radius: 4px;
+    background: var(--pa-key); box-shadow: 0 2px 0 var(--pa-edge), 0 0 0 1px rgba(0, 0, 0, .25); transition: transform .12s ease;
+  }
+  .pa-range.is-seek:hover::-webkit-slider-thumb { transform: scaleY(1.1); }
+  .pa-range.is-seek::-moz-range-thumb { width: 10px; height: 22px; border: 2px solid var(--pa-shell); border-radius: 4px; background: var(--pa-key); }
+  [data-melo="waveform"] {
+    --melo-wave-played: var(--accent);
+    --melo-wave-rest: color-mix(in srgb, var(--pa-text) 28%, transparent);
+    display: none; position: absolute; z-index: 5; inset: 1px 0; cursor: pointer; touch-action: none;
+  }
+  html.melo-wave-on [data-melo="waveform"] { display: block; }
+  html.melo-wave-on #seekBar,
+  html.melo-wave-on [data-melo="seek"] { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; pointer-events: none !important; }
+
+  /* ---------------- hardware: D-pad / centre / A-B ---------------- */
+  .pa-deck { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; gap: 6px; padding: 0 2px; }
+
+  .pa-dpad { position: relative; flex: 0 0 108px; width: 108px; height: 108px; display: grid; grid-template: repeat(3, 36px) / repeat(3, 36px); filter: drop-shadow(0 3px 0 var(--pa-edge)); }
+  .pa-dkey {
+    position: relative; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; cursor: pointer; border: 0;
+    background: var(--pa-key); color: var(--pa-key-ink); transition: background .08s ease, color .08s ease, transform .08s ease;
+  }
+  .pa-dkey svg { width: 15px; height: 15px; transition: transform .1s cubic-bezier(.3, 1.8, .5, 1); }
+  .pa-dkey:hover { background: var(--pa-key-hi); }
+  .pa-dkey:hover svg { transform: scale(1.18); }
+  .pa-dkey:active { background: color-mix(in srgb, var(--pa-key) 70%, #000); transform: scale(.94); }
+  .pa-dkey.up { grid-area: 1 / 2; border-radius: 9px 9px 0 0; }
+  .pa-dkey.left { grid-area: 2 / 1; border-radius: 9px 0 0 9px; }
+  .pa-dkey.right { grid-area: 2 / 3; border-radius: 0 9px 9px 0; }
+  .pa-dkey.down { grid-area: 3 / 2; border-radius: 0 0 9px 9px; }
+  .pa-dkey.active { color: var(--accent); }
+  .pa-dkey.active::after { content: ""; position: absolute; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 5px var(--accent); bottom: 4px; left: calc(50% - 2px); }
+  .pa-dkey.center { grid-area: 2 / 2; border-radius: 0; background: color-mix(in srgb, var(--accent) 40%, var(--pa-key)); }
+  .pa-dkey.center svg { width: 17px; height: 17px; }
+  .pa-dkey.center:hover { background: color-mix(in srgb, var(--accent) 55%, var(--pa-key)); }
+  body:has([data-melo="pause-icon"][style*="block"]) .pa-dkey.center { background: color-mix(in srgb, var(--accent) 66%, var(--pa-key)); box-shadow: inset 0 3px 7px rgba(0, 0, 0, .45); }
+
+  .pa-mid { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; }
+  /* volume knob: a segmented half-ring (the slider itself, filled left to right) around a round key that shows the % and mutes */
+  .pa-knob { position: relative; flex: none; width: 64px; height: 64px; }
+  .pa-range.is-vol {
+    position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: 0;
+    background: conic-gradient(from -135deg at 50% 50%, var(--accent) 0, var(--accent) calc(var(--vol, 60%) * .75), var(--track-bg) calc(var(--vol, 60%) * .75), var(--track-bg) 75%, transparent 75%);
+    -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 21px, #000 21.5px, #000 31px, transparent 32px);
+    mask-image: radial-gradient(circle at 50% 50%, transparent 21px, #000 21.5px, #000 31px, transparent 32px);
+    transition: filter .15s ease;
+  }
+  .pa-knob:has(.pa-vol-ico.muted) .pa-range.is-vol { filter: grayscale(1) opacity(.45); }
+  .pa-range.is-vol::-webkit-slider-runnable-track { height: 64px; background: transparent; }
+  .pa-range.is-vol::-moz-range-track { height: 64px; background: transparent; }
+  .pa-range.is-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2px; height: 64px; border: 0; opacity: 0; }
+  .pa-range.is-vol::-moz-range-thumb { width: 2px; height: 64px; border: 0; opacity: 0; }
+  .pa-vol-ico {
+    position: absolute; left: 10px; top: 10px; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer;
+    border-radius: 50%; background: var(--pa-key); color: var(--pa-key-ink); box-shadow: 0 4px 0 var(--pa-edge), 0 0 0 1px rgba(0, 0, 0, .12);
+    transition: transform .08s ease, box-shadow .08s ease, background .12s ease;
+  }
+  .pa-vol-ico svg { display: none; }
+  .pa-vol-ico:hover { background: var(--pa-key-hi); }
+  .pa-vol-ico:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--pa-edge); }
+  .pa-vol-ico.muted, .pa-vol-ico.muted:hover { background: #b83a45; box-shadow: 0 4px 0 #7d2530, 0 0 0 1px rgba(0, 0, 0, .12); }
+  .pa-vol-ico.muted:active { box-shadow: 0 1px 0 #7d2530; }
+  /* the engine writes "60%"; the wrapper clips the trailing "%" so only the number shows (2 digits sit dead-centre) */
+  .pa-pctclip { position: absolute; left: 10px; top: 26px; width: calc(22px + 1ch); height: 12px; overflow: hidden; pointer-events: none; font: 800 11.5px/12px var(--pa-mono); color: var(--pa-key-ink); }
+  .pa-pct { display: block; text-align: right; transform: translateX(1ch); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pa-vol-ico.muted + .pa-pctclip { color: #fff; }
+  .pa-wins { display: flex; align-items: center; justify-content: space-between; gap: 3px; margin-top: 16px;}
+  .pa-wbtn {
+    width: 24px; height: 24px; padding: 0; flex-shrink: 0; display: grid; place-items: center; cursor: pointer; border: 0; border-radius: 8px;
+    background: var(--pa-key); color: var(--pa-key-ink); box-shadow: 0 3px 0 var(--pa-edge); transition: transform .08s ease, box-shadow .08s ease, background .08s ease;
+  }
+  .pa-wbtn:hover { background: var(--pa-key-hi); }
+  .pa-wbtn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--pa-edge); }
+  .pa-wbtn svg { width: 13px; height: 13px; }
+  .pa-engrave { text-align: center; font: 800 italic 9px/1 var(--pa-mono); letter-spacing: .24em; text-transform: uppercase; color: var(--pa-engrave); text-shadow: 0 1px 0 rgba(255, 255, 255, .35); }
+
+  .pa-ab { position: relative; flex: 0 0 104px; width: 104px; height: 108px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+  .pa-key {
+    position: relative; flex: none; width: 58px; height: 24px; padding: 0; display: grid; place-items: center; cursor: pointer; border: 0; border-radius: 12px;
+    background: var(--pa-key); color: var(--pa-key-ink); box-shadow: 0 3px 0 var(--pa-edge), 0 0 0 1px rgba(0, 0, 0, .12);
+    transition: transform .08s ease, box-shadow .08s ease, background .08s ease;
+  }
+  .pa-key svg { width: 12px; height: 12px; }
+  .pa-key:hover { background: var(--pa-key-hi); }
+  .pa-key:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--pa-edge); }
+
+  /* ---------------- queue / lyrics screen ---------------- */
+  .pa-panel {
+    display: none; position: absolute; left: 12px; right: 12px; top: 34px; height: 190px; z-index: 8;
+    border-radius: 12px 12px 34px 12px; padding: 8px 12px 12px; background: var(--pa-bezel);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, .07), 0 2px 0 var(--pa-edge), 0 14px 26px -10px rgba(20, 15, 40, .6);
+  }
+  html.melo-show-playlist .pa-panel, html.melo-show-lyrics .pa-panel { display: block; animation: pa-in .16s ease-out; }
+  .pa-screen { position: absolute; left: 12px; right: 12px; top: 28px; bottom: 12px; border-radius: 6px; overflow: hidden; background: var(--pa-lcd); color: var(--pa-ink); text-shadow: var(--pa-glow); box-shadow: inset 0 3px 8px rgba(0, 0, 0, .28), inset 0 0 0 1px rgba(0, 0, 0, .25); }
+  .pa-screen::after { content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .06) 0 1px, transparent 1px 3px); }
+  .pa-embed { position: absolute; inset: 0; overflow: auto; padding: 6px; display: none !important; font-size: 12.5px; font-family: var(--pa-mono); }
+  html.melo-show-playlist [data-melo="embedded-playlist"],
+  html.melo-show-lyrics [data-melo="embedded-lyrics"] { display: block !important; }
+  html.melo-show-lyrics [data-melo="embedded-playlist"] { display: none !important; }
+  .pa-embed .embedded-playlist, .pa-embed .embedded-lyrics { height: 100% !important; min-height: 100%; }
+  .pa-embed .embedded-playlist-row { position: relative; border-radius: 4px; padding: 3px 8px; gap: 8px; color: var(--pa-ink); font-weight: 600; }
+  .pa-embed .embedded-playlist-row:hover { background: var(--pa-ink-soft); }
+  .pa-embed .embedded-playlist-row.active { background: var(--pa-ink); }
+  .pa-embed .embedded-playlist-row.active .t-title, .pa-embed .embedded-playlist-row.active .t-artist, .pa-embed .embedded-playlist-row.active * { color: var(--pa-lcd); text-shadow: none; }
+  .pa-embed .embedded-playlist-mini .t-title { color: var(--pa-ink); }
+  .pa-embed .track-cover-mini { border-radius: 3px; }
+  .pa-embed .embedded-playlist-empty { color: var(--pa-ink); opacity: .7; padding: 24px 8px; text-align: center; }
+  .pa-embed .embedded-lyrics-title { display: none; }
+  .pa-embed .lyric-line { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-size: 13px; font-weight: 500; line-height: 1.6; padding: 2px 10px; border-radius: 4px; color: var(--pa-ink); opacity: .55; transform: none !important; text-shadow: none; unicode-bidi: plaintext; text-align: center; }
+  .pa-embed .lyric-line:hover { opacity: .9; background: var(--pa-ink-soft); }
+  .pa-embed .lyric-line.passed { opacity: .4; }
+  .pa-embed .lyric-line.active { opacity: 1; font-size: 15px; font-weight: 800; }
+  .pa-embed .embedded-lyrics:empty::after { content: "No synced lyrics for this track"; display: block; padding: 24px 8px; text-align: center; font-size: 12px; color: var(--pa-ink); opacity: .7; }
+  .pa-embed, .pa-embed .embedded-playlist, .pa-embed .embedded-lyrics { scrollbar-width: thin; scrollbar-color: var(--pa-ink-soft) transparent; }
+  .pa-embed::-webkit-scrollbar, .pa-embed .embedded-playlist::-webkit-scrollbar, .pa-embed .embedded-lyrics::-webkit-scrollbar { width: 6px; }
+  .pa-embed::-webkit-scrollbar-track, .pa-embed .embedded-playlist::-webkit-scrollbar-track, .pa-embed .embedded-lyrics::-webkit-scrollbar-track { background: transparent; }
+  .pa-embed::-webkit-scrollbar-thumb, .pa-embed .embedded-playlist::-webkit-scrollbar-thumb, .pa-embed .embedded-lyrics::-webkit-scrollbar-thumb { background: var(--pa-ink-soft); border-radius: 3px; min-height: 22px; }
+
+  :root {
+    --pa-ico-artist: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4.500 21c.8-4.200 4-6.500 7.500-6.500s6.700 2.300 7.500 6.500'/%3E%3C/svg%3E");
+    --pa-ico-album: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='2.600'/%3E%3C/svg%3E");
+    --pa-ico-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.800' stroke-linecap='round'%3E%3Cpath d='M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4'/%3E%3C/svg%3E");
+    --pa-star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.800l2.900 6 6.600.9-4.800 4.600 1.200 6.500L12 17.600 6.100 20.800l1.200-6.500L2.500 9.700l6.600-.9z' fill='%23000' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --pa-note: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 3v11.300A3.500 3.500 0 1 0 11 17.500V8h7V3z' fill='%23000'/%3E%3C/svg%3E");
+  }
+  @keyframes pa-line { from { opacity: .5; } to { opacity: 1; } }
+  @keyframes pa-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .pa-key, .pa-wbtn, .pa-dkey, .pa-lyric, .pa-panel { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body data-window-width="380" data-window-height="400" data-min-width="380" data-min-height="400" data-max-width="380" data-max-height="400" data-resizable="false">
+<div id="melo-player">
+
+  <header class="pa-bar" data-tauri-drag-region>
+    <div class="pa-menu">
+      <input type="checkbox" id="pa-menu-chk" class="pa-chk" aria-label="Menu">
+      <label for="pa-menu-chk" class="pa-brand" title="Menu"><i></i><span>Melo</span></label>
+      <label for="pa-menu-chk" class="pa-scrim" aria-hidden="true"></label>
+      <div class="pa-pop">
+        <label for="pa-menu-chk" role="menuitem" data-melo="add-files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 12v6M9 15h6"/></svg>
+          Add files
+        </label>
+        <label for="pa-menu-chk" role="menuitem" data-melo="add-folder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Add folder
+        </label>
+        <label for="pa-menu-chk" role="menuitem" data-melo="theme-toggle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          Light / dark
+        </label>
+      </div>
+    </div>
+    <button type="button" data-melo="toggle-embedded-playlist" title="Queue" aria-label="Queue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M8 12.500h8M8 16h5"/></svg></button>
+    <button type="button" data-melo="toggle-embedded-lyrics" title="Lyrics" aria-label="Lyrics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg></button>
+    <span class="pa-sep" aria-hidden="true"></span>
+    <button type="button" class="cap" data-melo="minimize" title="Minimize" aria-label="minimize">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h18"/></svg>
+    </button>
+    <button type="button" class="cap close" data-melo="close" title="Close" aria-label="close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l16 16M20 4L4 20"/></svg>
+    </button>
+  </header>
+
+  <section class="pa-bezel">
+    <div class="pa-strip"><i class="pa-led"></i><span class="pa-state"></span><span class="pa-stereo">Melo · Stereo</span></div>
+    <div class="pa-lcd">
+      <div class="pa-main">
+        <div class="pa-cover">
+          <img data-melo="cover" alt="" style="display:none" />
+          <div class="pa-face" data-melo="cover-fallback">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 3v11.3A3.5 3.5 0 1 0 11 17.5V8h7V3z"/></svg>
+          </div>
+        </div>
+        <div class="pa-info">
+          <div class="pa-title" data-melo="title">Nothing playing</div>
+          <div class="pa-artist" data-melo="artist">Add some music</div>
+          <div class="pa-album" data-melo="album"></div>
+          <div class="pa-rate" id="trackRating" data-melo="rating" role="radiogroup" aria-label="Rating"></div>
+          <div class="pa-tags">
+            <span class="pa-chip" data-melo="codec"></span>
+            <span data-melo="specs"></span>
+          </div>
+        </div>
+      </div>
+      <div class="pa-vizrow">
+        <div class="pa-viz" data-melo="visualizer" data-bars="48"></div>
+        <div class="pa-lyric" data-melo="current-lyric" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="pa-seek">
+    <span class="pa-time start" data-melo="current-time">0:00</span>
+    <div class="pa-seekwrap">
+      <input class="pa-range is-seek" type="range" min="0" max="100" value="0" data-melo="seek" aria-label="Seek" />
+      <div data-melo="waveform"></div>
+    </div>
+    <span class="pa-time end" data-melo="duration">0:00</span>
+  </div>
+
+  <div class="pa-deck">
+    <div class="pa-dpad">
+      <button class="pa-dkey up" type="button" data-melo="shuffle" title="Shuffle" aria-label="Shuffle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20l8-8M21 3l-8 8M16 21h5v-5M4 4l5 5M9 15l-5 5"/></svg>
+      </button>
+      <button class="pa-dkey left" type="button" data-melo="prev" title="Previous" aria-label="Previous">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2.400v12H6zm4.200 6 8.300 6V6z"/></svg>
+      </button>
+      <button class="pa-dkey center" type="button" data-melo="play" title="Play / Pause" aria-label="Play / Pause">
+        <svg data-melo="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <svg data-melo="pause-icon" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+      </button>
+      <button class="pa-dkey right" type="button" data-melo="next" title="Next" aria-label="Next">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="m5.500 18 8.300-6-8.300-6v12zM15.600 6v12H18V6h-2.400z"/></svg>
+      </button>
+      <button class="pa-dkey down" type="button" data-melo="repeat" title="Repeat" aria-label="Repeat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+      </button>
+    </div>
+
+    <div class="pa-mid">
+      <div class="pa-wins">
+        <button type="button" class="pa-wbtn" data-melo="toggle-library" title="Library" aria-label="Library">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg>
+        </button>
+        <button type="button" class="pa-wbtn" data-melo="toggle-playlist" title="Queue window" aria-label="Queue window">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6M12 12H3M16 6H3M12 18H3"/><circle cx="18.500" cy="18" r="2.500"/></svg>
+        </button>
+        <button type="button" class="pa-wbtn" data-melo="toggle-eq" title="Equalizer" aria-label="Equalizer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/></svg>
+        </button>
+        <button type="button" class="pa-wbtn" data-melo="toggle-lyrics" title="Lyrics window" aria-label="Lyrics window">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5h12v14H4zM16 8h4v8h-4"/></svg>
+        </button>
+        <button type="button" class="pa-wbtn" data-melo="toggle-settings" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.400 15a1.700 1.700 0 0 0 .34 1.880l-2.860 2.860A1.700 1.700 0 0 0 15 19.400 1.700 1.700 0 0 0 14 21h-4a1.700 1.700 0 0 0-1-1.600 1.700 1.700 0 0 0-1.880.34l-2.860-2.860A1.700 1.700 0 0 0 4.600 15 1.700 1.700 0 0 0 3 14v-4a1.700 1.700 0 0 0 1.600-1 1.700 1.700 0 0 0-.34-1.880l2.860-2.860A1.700 1.700 0 0 0 9 4.600 1.700 1.700 0 0 0 10 3h4a1.700 1.700 0 0 0 1 1.600 1.700 1.700 0 0 0 1.880-.34l2.860 2.860A1.700 1.700 0 0 0 19.400 9 1.700 1.700 0 0 0 21 10v4a1.700 1.700 0 0 0-1.600 1z"/></svg>
+        </button>
+      </div>
+      <div class="pa-engrave">Pocket Arcade</div>
+    </div>
+
+    <div class="pa-ab">
+      <div class="pa-knob">
+        <input class="pa-range is-vol" type="range" min="0" max="100" value="60" data-melo="volume" aria-label="Volume" />
+        <span class="pa-vol-ico" data-melo="volume-icon" title="Mute"></span>
+        <span class="pa-pctclip"><span class="pa-pct" data-melo="volume-pct">60%</span></span>
+      </div>
+      <button class="pa-key" type="button" data-melo="stop" title="Stop" aria-label="Stop">
+        <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="pa-panel">
+    <div class="pa-strip"><span class="pa-stereo" style="margin-left:0">Melo · Screen</span></div>
+    <div class="pa-screen">
+      <div class="pa-embed" data-melo="embedded-playlist"></div>
+      <div class="pa-embed" data-melo="embedded-lyrics"></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

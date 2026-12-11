@@ -781,7 +781,7 @@ app.innerHTML = `
           <div class="track-title" id="trackTitle">No track loaded</div>
           <div class="track-artist" id="trackArtist">Add music to start playing</div>
           <div class="track-album" id="trackAlbum"></div>
-          <div class="track-rating" id="trackRating" role="radiogroup" aria-label="Rating" hidden></div>
+          <div class="track-rating track-rating-default" id="trackRating" role="radiogroup" aria-label="Rating" hidden></div>
           <div class="track-format">
             <span class="badge-flac" id="trackCodec">—</span>
             <span id="trackSpecs"></span>

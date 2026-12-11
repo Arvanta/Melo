@@ -48,10 +48,23 @@ fn covered(g: Glyph, p: (f32, f32)) -> bool {
     }
 }
 
+/// Glyph colour: white on a dark taskbar, near-black on a light one.
+pub const GLYPH_ON_DARK: u8 = 255;
+pub const GLYPH_ON_LIGHT: u8 = 32;
+
+pub fn glyph_tone(light_theme: bool) -> u8 {
+    if light_theme { GLYPH_ON_LIGHT } else { GLYPH_ON_DARK }
+}
+
 /// White glyph on a transparent background, premultiplied BGRA (0xAARRGGBB per
 /// pixel, which is how a 32-bit Windows icon bitmap stores it), anti-aliased by
 /// 4x4 supersampling.
 pub fn glyph_pixels(g: Glyph) -> Vec<u32> {
+    glyph_pixels_tone(g, GLYPH_ON_DARK)
+}
+
+/// The same glyph in a grey level `tone` (255 = white), premultiplied.
+pub fn glyph_pixels_tone(g: Glyph, tone: u8) -> Vec<u32> {
     const SS: usize = 4;
     let mut out = vec![0u32; ICON_PX * ICON_PX];
     for y in 0..ICON_PX {
@@ -64,8 +77,9 @@ pub fn glyph_pixels(g: Glyph) -> Vec<u32> {
                 }
             }
             let a = (hit * 255 / (SS * SS)) as u32;
-            // White, premultiplied: every channel equals the alpha.
-            out[y * ICON_PX + x] = (a << 24) | (a << 16) | (a << 8) | a;
+            // Premultiplied: each colour channel is the grey level scaled by the alpha.
+            let c = a * tone as u32 / 255;
+            out[y * ICON_PX + x] = (a << 24) | (c << 16) | (c << 8) | c;
         }
     }
     out
@@ -83,9 +97,10 @@ pub mod win {
     use windows_sys::core::GUID;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER};
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
     use windows_sys::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, THBF_ENABLED, THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, DestroyIcon, PostMessageW, RegisterWindowMessageW, HICON, ICONINFO, WM_COMMAND, WM_NCDESTROY};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, DestroyIcon, PostMessageW, RegisterWindowMessageW, HICON, ICONINFO, WM_COMMAND, WM_NCDESTROY, WM_SETTINGCHANGE, WM_THEMECHANGED};
 
     const SUBCLASS_ID: usize = 0x5442_4152; // "TBAR"
     /// Private message: the play state changed, refresh the middle button.
@@ -137,6 +152,19 @@ pub mod win {
         list: *mut TaskbarList3,
         added: bool,
         icons: Option<Icons>,
+        /// The theme the icons were drawn for.
+        light: bool,
+    }
+
+    /// True when Windows uses the light theme for the taskbar and its previews
+    /// (HKCU\\...\\Themes\\Personalize\\SystemUsesLightTheme = 1).
+    fn taskbar_is_light() -> bool {
+        let sub = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+        let name = wide("SystemUsesLightTheme");
+        let mut data: u32 = 0;
+        let mut len: u32 = 4;
+        let rc = unsafe { RegGetValueW(HKEY_CURRENT_USER, sub.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, null_mut(), &mut data as *mut u32 as *mut c_void, &mut len) };
+        rc == 0 && data == 1
     }
 
     fn wide(s: &str) -> [u16; 260] {
@@ -164,12 +192,13 @@ pub mod win {
         icon
     }
 
-    unsafe fn make_icons() -> Option<Icons> {
+    unsafe fn make_icons(light: bool) -> Option<Icons> {
+        let tone = glyph_tone(light);
         let icons = Icons {
-            prev: make_icon(&glyph_pixels(Glyph::Prev)),
-            play: make_icon(&glyph_pixels(Glyph::Play)),
-            pause: make_icon(&glyph_pixels(Glyph::Pause)),
-            next: make_icon(&glyph_pixels(Glyph::Next)),
+            prev: make_icon(&glyph_pixels_tone(Glyph::Prev, tone)),
+            play: make_icon(&glyph_pixels_tone(Glyph::Play, tone)),
+            pause: make_icon(&glyph_pixels_tone(Glyph::Pause, tone)),
+            next: make_icon(&glyph_pixels_tone(Glyph::Next, tone)),
         };
         if icons.prev.is_null() || icons.play.is_null() || icons.pause.is_null() || icons.next.is_null() {
             for h in [icons.prev, icons.play, icons.pause, icons.next] { if !h.is_null() { DestroyIcon(h); } }
@@ -189,7 +218,7 @@ pub mod win {
     /// Creates the taskbar object and adds the three buttons (once per taskbar button).
     unsafe fn ensure_buttons(hwnd: HWND, st: &mut State) {
         if st.added { return; }
-        if st.icons.is_none() { st.icons = make_icons(); }
+        if st.icons.is_none() { st.light = taskbar_is_light(); st.icons = make_icons(st.light); }
         let Some(icons) = st.icons.as_ref() else { return };
         if st.list.is_null() {
             let mut p: *mut c_void = null_mut();
@@ -213,6 +242,23 @@ pub mod win {
         ((*(*list).vtbl).thumb_bar_update_buttons)(list as *mut c_void, hwnd, 1, &b);
     }
 
+    /// The Windows theme changed: redraw the glyphs in the colour that shows up on it.
+    unsafe fn restyle(hwnd: HWND, st: &mut State) {
+        let light = taskbar_is_light();
+        if light == st.light || st.icons.is_none() { return; }
+        let Some(fresh) = make_icons(light) else { return };
+        st.light = light;
+        let old = st.icons.replace(fresh);
+        if st.added && !st.list.is_null() {
+            if let Some(icons) = st.icons.as_ref() {
+                let buttons = [button(ID_PREV, icons.prev, "Previous"), toggle_button(icons), button(ID_NEXT, icons.next, "Next")];
+                let list = st.list;
+                ((*(*list).vtbl).thumb_bar_update_buttons)(list as *mut c_void, hwnd, buttons.len() as u32, buttons.as_ptr());
+            }
+        }
+        if let Some(o) = old { for h in [o.prev, o.play, o.pause, o.next] { DestroyIcon(h); } }
+    }
+
     unsafe fn release(st: &mut State) {
         if !st.list.is_null() { ((*(*st.list).vtbl).release)(st.list as *mut c_void); st.list = null_mut(); }
         if let Some(i) = st.icons.take() { for h in [i.prev, i.play, i.pause, i.next] { DestroyIcon(h); } }
@@ -228,6 +274,8 @@ pub mod win {
         } else if msg == WM_TB_REFRESH {
             refresh_toggle(hwnd, st);
             return 0;
+        } else if msg == WM_SETTINGCHANGE || msg == WM_THEMECHANGED {
+            restyle(hwnd, st);
         } else if msg == WM_COMMAND {
             let (code, id) = (((wparam >> 16) & 0xFFFF) as u32, (wparam & 0xFFFF) as u32);
             if code == THBN_CLICKED {
@@ -255,7 +303,7 @@ pub mod win {
         unsafe {
             CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
             let created_msg = RegisterWindowMessageW(wide("TaskbarButtonCreated").as_ptr());
-            let state = Box::into_raw(Box::new(State { app, created_msg, list: null_mut(), added: false, icons: None }));
+            let state = Box::into_raw(Box::new(State { app, created_msg, list: null_mut(), added: false, icons: None, light: false }));
             if SetWindowSubclass(hwnd as HWND, Some(subclass_proc), SUBCLASS_ID, state as usize) == 0 {
                 set.remove(&key);
                 drop(Box::from_raw(state));
@@ -299,6 +347,26 @@ mod tests {
             }
             assert_eq!(px[0] >> 24, 0, "corner stays transparent");
         }
+    }
+
+    #[test]
+    fn dark_glyphs_for_the_light_theme_are_premultiplied_and_visible() {
+        assert_eq!(glyph_tone(true), GLYPH_ON_LIGHT);
+        assert_eq!(glyph_tone(false), GLYPH_ON_DARK);
+        let light = glyph_pixels_tone(Glyph::Play, glyph_tone(true));
+        let dark = glyph_pixels_tone(Glyph::Play, glyph_tone(false));
+        assert_eq!(light.len(), dark.len());
+        let solid = light.iter().filter(|p| (**p >> 24) == 255).count();
+        assert!(solid > 100, "{solid} fully opaque pixels");
+        for (l, d) in light.iter().zip(&dark) {
+            assert_eq!(l >> 24, d >> 24, "same shape, only the colour differs");
+            let (a, c) = (l >> 24, l & 255);
+            assert!(c <= a, "premultiplied: colour never exceeds alpha");
+            if a == 255 { assert_eq!(c, GLYPH_ON_LIGHT as u32); }
+        }
+        // The dark glyph really is dark, the white one really is white.
+        let peak = |v: &Vec<u32>| v.iter().filter(|p| (**p >> 24) == 255).map(|p| p & 255).max().unwrap();
+        assert!(peak(&light) < 64 && peak(&dark) == 255);
     }
 
     #[test]

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Melo — Snailpace</title>
+<style>
+/*
+  SNAILPACE — a compact garden player (default 460×176). Slow and steady: the SEEK thumb is a little snail that crawls along a dirt path
+  for the whole song and leaves a shiny trail behind it (the played part). Its shell takes its colour from --accent (Dynamic Album Artwork).
+  · Small cover with the volume tucked right under it (always visible); title, byline, stars + lyric line, the path, then the keys on the grass.
+  · Playing: the snail bobs along, fireflies drift (night) and Play stays pressed. Day = meadow, night = firefly garden.
+  · Tools are small icons in the top bar; the menu on the logo has Add files / Add folder / Day-night. No stage panels and no visualizer on purpose
+    (a mini player), Lyrics and Queue open in their own windows.
+  · As the window gets shorter the stars + lyric row drops out first. Pure CSS, no scripts.
+*/
+:root, :root[data-theme="light"], [data-theme="light"] {
+  --sn-acc: var(--accent, #ff7aa8);
+  --sn-sky1: #d9f1ff; --sn-sky2: #eefbdc; --sn-hill: #c4eaa8; --sn-ink: #2f4630; --sn-soft: rgba(47,70,48,.82); --sn-mute: rgba(47,70,48,.66);
+  --sn-card: #fffef6; --sn-path: #c59a6a; --sn-trail: #f2fdff; --sn-grass: #62b84c; --sn-groove: #cfe7bf; --sn-ff: 0; --sn-star: #ffb400;
+  --sn-key: var(--sn-card); --sn-key-ink: var(--sn-ink); --sn-key-hi: rgba(255,255,255,.7); --sn-key-lo: rgba(0,0,0,.16);
+  --sn-sm: color-mix(in srgb, #ffd23f 55%, var(--sn-card)); --sn-sm-ink: var(--sn-ink);
+}
+:root[data-theme="dark"], [data-theme="dark"] {
+  --sn-sky1: #0e1f33; --sn-sky2: #12301f; --sn-hill: #1c4330; --sn-ink: #eaf6e6; --sn-soft: rgba(234,246,230,.84); --sn-mute: rgba(234,246,230,.66);
+  --sn-card: #234634; --sn-path: #6a5238; --sn-trail: #b9eeff; --sn-grass: #3f9a3b; --sn-groove: #2f5a45; --sn-ff: 1; --sn-star: #ffd23f;
+  --sn-key: #35694f; --sn-key-ink: #f1fbea; --sn-key-hi: rgba(255,255,255,.2); --sn-key-lo: rgba(0,0,0,.42);
+  --sn-sm: #d6aa3f; --sn-sm-ink: #2a2208;
+}
+:root { --visualizer: #62b84c; --track-bg: #cfe7bf; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+button { font: inherit; color: inherit; }
+body:not(.tauri-main):has(#melo-player) { min-height: 100vh; padding: 28px; display: grid; place-items: center; background: #0a1420; }
+[data-theme="light"] body:not(.tauri-main):has(#melo-player) { background: #dbe9d0; }
+
+#melo-player, body.tauri-main .player-card, body.custom-skin-active .player-card {
+  position: relative; width: 460px; height: 176px; margin: 0; padding: 0; overflow: hidden; border-radius: 20px; color: var(--sn-ink);
+  background: linear-gradient(180deg, var(--sn-sky1), var(--sn-sky2)); box-shadow: 0 10px 30px rgba(0,0,0,.28);
+  font: 12px/1.2 "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+}
+body.tauri-main, body.tauri-main .app-shell { min-width: 0 !important; }
+body.tauri-main .player-card, body.custom-skin-active .player-card {
+  width: 100% !important; height: 100vh !important; min-width: 0 !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important;
+  border: 0 !important; border-radius: 20px !important; overflow: hidden !important; box-shadow: none !important; color: var(--sn-ink) !important;
+  background: linear-gradient(180deg, var(--sn-sky1), var(--sn-sky2)) !important;
+}
+.sn-root { position: absolute; inset: 0; container-type: size; overflow: hidden; --cv: min(100px, calc(100cqh - 72px)); }
+.sn-root:has([data-melo="pause-icon"][style*="block"]) { --on: 1; }
+
+/* scenery */
+.sn-hill { position: absolute; left: -6%; right: -6%; bottom: -14px; height: 62px; border-radius: 50% 50% 0 0 / 100% 100% 0 0; background: var(--sn-hill); pointer-events: none; }
+.sn-flowers { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at 6% 94%, #ff8fb1 0 3px, transparent 3.5px), radial-gradient(circle at 9% 90%, #ffd23f 0 2.5px, transparent 3px), radial-gradient(circle at 95% 92%, #ff8fb1 0 3px, transparent 3.5px), radial-gradient(circle at 92% 96%, #fff 0 2.5px, transparent 3px); }
+.sn-ff { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: #ffeb7a; box-shadow: 0 0 8px 3px rgba(255,235,122,.7); opacity: calc(var(--sn-ff) * .7); pointer-events: none; }
+.sn-ff.a { left: 52%; top: 26%; } .sn-ff.b { left: 82%; top: 36%; } .sn-ff.c { left: 66%; top: 62%; } .sn-ff.d { left: 30%; top: 70%; }
+.sn-root:has([data-melo="pause-icon"][style*="block"]) .sn-ff { animation: sn-drift 5s ease-in-out infinite; }
+.sn-root:has([data-melo="pause-icon"][style*="block"]) .sn-ff.b { animation-delay: -1.5s; } .sn-root:has([data-melo="pause-icon"][style*="block"]) .sn-ff.c { animation-delay: -3s; } .sn-root:has([data-melo="pause-icon"][style*="block"]) .sn-ff.d { animation-delay: -4s; }
+@keyframes sn-drift { 0%, 100% { transform: translate(0, 0); opacity: calc(var(--sn-ff) * .35); } 50% { transform: translate(12px, -10px); opacity: calc(var(--sn-ff) * .95); } }
+@media (prefers-reduced-motion: reduce) { .sn-ff, .sn-seek::-webkit-slider-thumb { animation: none !important; } }
+
+/* top bar */
+.sn-top { position: absolute; z-index: 8; left: 0; right: 0; top: 0; height: 30px; display: flex; align-items: center; gap: 6px; padding: 2px 8px 0 14px; -webkit-app-region: drag; user-select: none; }
+.sn-menu { position: relative; -webkit-app-region: no-drag; }
+.sn-chk { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
+.sn-brand { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 4px; border-radius: 12px; cursor: pointer; font-size: 13px; font-weight: 800; letter-spacing: .01em; color: var(--sn-ink); transition: background .12s; }
+.sn-brand i { width: 16px; height: 16px; border-radius: 50%; background: repeating-radial-gradient(circle, var(--sn-acc) 0 1.6px, color-mix(in srgb, var(--sn-acc) 30%, #fff) 1.6px 3.2px); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.sn-brand:hover, .sn-chk:checked ~ .sn-brand { background: rgba(255,255,255,.4); }
+.sn-chk:focus-visible ~ .sn-brand { outline: 2px solid var(--sn-ink); outline-offset: 1px; }
+.sn-pop, .sn-scrim { display: none; }
+.sn-chk:checked ~ .sn-pop { display: block; position: absolute; z-index: 60; top: 28px; left: 0; min-width: 150px; padding: 4px; border-radius: 12px; background: var(--sn-card); box-shadow: 0 8px 22px rgba(0,0,0,.28); }
+.sn-chk:checked ~ .sn-scrim { display: block; position: fixed; inset: 0; z-index: 55; }
+.sn-item { display: block; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--sn-ink); }
+.sn-item:hover { background: color-mix(in srgb, var(--sn-acc) 22%, transparent); }
+.sn-tools { margin-left: auto; display: flex; align-items: center; gap: 0; -webkit-app-region: no-drag; }
+.sn-tools button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--sn-soft); display: grid; place-items: center; cursor: pointer; transition: background .12s, color .12s; }
+.sn-tools button:hover { background: rgba(255,255,255,.45); color: var(--sn-ink); }
+.sn-tools svg { width: 13px; height: 13px; }
+.sn-tools .sn-x:hover { background: #ef4444; color: #fff; }
+.sn-sep { width: 2px; height: 12px; margin: 0 4px; border-radius: 1px; background: var(--sn-mute); opacity: .35; }
+.sn-root button:focus-visible, .sn-seek:focus-visible, .sn-vr:focus-visible { outline: 2px solid var(--sn-ink); outline-offset: 1px; }
+
+/* cover + volume */
+.sn-cover { position: absolute; z-index: 3; left: 14px; top: 34px; width: var(--cv); height: var(--cv); border-radius: 18px; overflow: hidden; transform: rotate(-3deg); background: var(--sn-card); box-shadow: 0 0 0 3px var(--sn-card), 0 6px 14px rgba(0,0,0,.25); }
+.sn-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sn-cover-fb { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: linear-gradient(150deg, color-mix(in srgb, var(--sn-acc) 70%, #fff), var(--sn-acc)); }
+.sn-cover-fb svg { width: 46%; height: auto; }
+.sn-vol { position: absolute; z-index: 3; left: 14px; top: calc(34px + var(--cv) + 8px); width: var(--cv); height: 20px; display: flex; align-items: center; gap: 4px; }
+.sn-vol .ico { flex: 0 0 18px; width: 18px; height: 18px; position: relative; cursor: pointer; color: var(--sn-soft); }
+.sn-vol .ico svg { position: absolute; inset: 0; width: 18px; height: 18px; padding: 1px; }
+.sn-vol .ico:hover, .sn-vol .ico.muted { color: var(--sn-ink); }
+.sn-vol .ico .m { opacity: 0; } .sn-vol .ico.muted .m { opacity: 1; } .sn-vol .ico.muted .w { opacity: 0; }
+.sn-vr { flex: 1 1 0; width: 100%; height: 14px; margin: 0; padding: 0; -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; outline: none; }
+.sn-vr::-webkit-slider-runnable-track { height: 14px; background:
+  linear-gradient(90deg, var(--sn-grass) 0, var(--sn-grass) var(--vol, 60%), transparent var(--vol, 60%)) 7px 4px / calc(100% - 14px) 6px no-repeat,
+  linear-gradient(var(--sn-grass), var(--sn-grass)) 3px 4px / 4px 6px no-repeat,
+  radial-gradient(circle closest-side, var(--sn-grass) 96%, transparent) 0 4px / 6px 6px no-repeat,
+  radial-gradient(circle closest-side, var(--sn-groove) 96%, transparent) 100% 4px / 6px 6px no-repeat,
+  radial-gradient(circle closest-side, var(--sn-groove) 96%, transparent) 0 4px / 6px 6px no-repeat,
+  linear-gradient(var(--sn-groove), var(--sn-groove)) 3px 4px / calc(100% - 6px) 6px no-repeat; }
+.sn-vr::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: 0; border: 0; border-radius: 50%; background: radial-gradient(circle, #ffd23f 0 28%, #fff 30%); box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.sn-vr::-moz-range-track { height: 6px; border-radius: 3px; background: var(--sn-groove); }
+.sn-vr::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--sn-grass); }
+.sn-vr::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+.sn-pct { display: none; }
+
+/* main column */
+.sn-main { position: absolute; z-index: 3; left: calc(14px + var(--cv) + 14px); right: 14px; top: 34px; bottom: 10px; display: flex; flex-direction: column; gap: 1px; }
+.sn-title { flex: 0 0 auto; font-size: 18px; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+.sn-meta { flex: 0 0 auto; display: flex; align-items: baseline; gap: 6px; line-height: 1.3; }
+.sn-artist { flex: 0 1 auto; font-size: 13px; font-weight: 700; color: var(--sn-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+.sn-album { flex: 1 1 0; font-size: 12px; font-weight: 600; color: var(--sn-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+.sn-album:not(:empty)::before { content: "· "; }
+.sn-sub { flex: 0 0 20px; display: flex; align-items: center; gap: 8px; }
+.sn-sub .sn-rating { flex: 0 0 auto; gap: 0; margin: 0 0 0 -2px; min-height: 0; }
+.sn-sub .sn-rating .rate-star { width: 17px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; text-align: center; font-size: 14px; line-height: 20px; color: var(--sn-ink); opacity: .22; text-shadow: none; transition: color .12s, opacity .12s, transform .12s; }
+.sn-sub .sn-rating .rate-star:hover { transform: translateY(-1px) scale(1.12); }
+.sn-sub .sn-rating .rate-star.on { color: var(--sn-star); opacity: 1; text-shadow: 0 0 8px color-mix(in srgb, var(--sn-star) 55%, transparent); }
+.sn-sub .sn-rating .rate-star.pv-add { color: var(--sn-star); opacity: .55; text-shadow: none; }
+.sn-sub .sn-rating .rate-star.pv-remove { opacity: .5; }
+.sn-lyric { display: none; flex: 1 1 0; padding: 1px 10px 2px; border-radius: 10px; background: rgba(255,255,255,.55); color: #2f4630; font-size: 11.5px; font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; unicode-bidi: plaintext; }
+[data-theme="dark"] .sn-lyric { background: rgba(255,255,255,.12); color: var(--sn-ink); }
+.sn-lyric::before { content: "♪ "; opacity: .65; }
+html.melo-lyric-skin-on .sn-lyric { display: block !important; }
+html.melo-lyric-skin-on .sn-lyric.melo-lyric-empty { display: none !important; }
+.sn-lyric.melo-lyric-tick { animation: sn-in .25s ease-out both; }
+@keyframes sn-in { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
+
+/* the path: dirt road, grass tufts, a shiny trail up to the snail. Track box = snail height; the trail ends at the snail's centre. */
+.sn-path { flex: 0 0 28px; margin-top: auto; display: flex; align-items: center; gap: 6px; }
+.sn-time { flex: 0 0 auto; min-width: 28px; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--sn-soft); }
+.sn-time.end { text-align: right; color: var(--sn-mute); }
+.sn-seek { flex: 1 1 0; width: 100%; height: 28px; margin: 0; padding: 0; -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; outline: none; }
+.sn-seek::-webkit-slider-runnable-track { height: 28px; background:
+  repeating-linear-gradient(90deg, transparent 0 11px, var(--sn-grass) 11px 13px, transparent 13px 24px) 0 17px / 100% 5px no-repeat,
+  linear-gradient(90deg, var(--sn-trail) 0, var(--sn-trail) var(--progress, 0%), transparent var(--progress, 0%)) 21px 22px / calc(100% - 42px) 6px no-repeat,
+  linear-gradient(var(--sn-trail), var(--sn-trail)) 3px 22px / 18px 6px no-repeat,
+  radial-gradient(circle closest-side, var(--sn-trail) 96%, transparent) 0 22px / 6px 6px no-repeat,
+  radial-gradient(circle closest-side, var(--sn-path) 96%, transparent) 100% 22px / 6px 6px no-repeat,
+  radial-gradient(circle closest-side, var(--sn-path) 96%, transparent) 0 22px / 6px 6px no-repeat,
+  linear-gradient(var(--sn-path), var(--sn-path)) 3px 22px / calc(100% - 6px) 6px no-repeat; }
+/* the snail: spiral shell (accent), green body, head with two eye stalks and a blush */
+.sn-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 42px; height: 28px; margin-top: 0; border: 0; border-radius: 0; background:
+  radial-gradient(circle closest-side, #222 62%, transparent 66%) 31.5px 0 / 5px 5px no-repeat,
+  radial-gradient(circle closest-side, #222 62%, transparent 66%) 35.5px 1px / 5px 5px no-repeat,
+  linear-gradient(#7cc15a, #7cc15a) 33px 3px / 2px 9px no-repeat,
+  linear-gradient(#7cc15a, #7cc15a) 37px 4px / 2px 8px no-repeat,
+  radial-gradient(circle closest-side, #ff9bb3 85%, transparent) 31px 17px / 5px 4px no-repeat,
+  radial-gradient(ellipse closest-side, #8fcf6b 97%, transparent) 28px 10px / 13px 14px no-repeat,
+  radial-gradient(circle closest-side, color-mix(in srgb, var(--sn-acc) 55%, #fff) 0 14%, var(--sn-acc) 15% 30%, color-mix(in srgb, var(--sn-acc) 55%, #fff) 31% 46%, var(--sn-acc) 47% 62%, color-mix(in srgb, var(--sn-acc) 55%, #fff) 63% 78%, var(--sn-acc) 79% 95%, transparent 97%) 4px 0 / 24px 24px no-repeat,
+  radial-gradient(ellipse closest-side, #8fcf6b 97%, transparent) 1px 17px / 40px 11px no-repeat; }
+.sn-root:has([data-melo="pause-icon"][style*="block"]) .sn-seek::-webkit-slider-thumb { animation: sn-bob .9s ease-in-out infinite; }
+@keyframes sn-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-1.5px) rotate(-2deg); } }
+.sn-seek::-moz-range-track { height: 6px; border-radius: 3px; background: var(--sn-path); }
+.sn-seek::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--sn-trail); }
+.sn-seek::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--sn-acc); }
+
+/* keys on the grass */
+.sn-deck { flex: 0 0 40px; display: flex; align-items: center; justify-content: center; gap: 5px; }
+.sn-k { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--sn-key-ink); background: var(--sn-key);
+  box-shadow: 0 3px 0 var(--sn-key-lo), inset 0 2px 0 var(--sn-key-hi); transition: transform .07s, box-shadow .07s, background .12s; }
+.sn-k:hover { background: color-mix(in srgb, var(--sn-acc) 24%, var(--sn-key)); }
+.sn-k:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--sn-key-lo), inset 0 2px 0 var(--sn-key-hi); }
+.sn-k svg { width: 13px; height: 13px; }
+.sn-k.sm { width: 28px; height: 28px; background: var(--sn-sm); color: var(--sn-sm-ink); }
+.sn-k.sm:hover { background: color-mix(in srgb, var(--sn-acc) 22%, var(--sn-sm)); }
+.sn-k.sm.active { background: var(--sn-acc); color: #fff; transform: translateY(2px); box-shadow: 0 1px 0 var(--sn-key-lo); }
+.sn-k.play { width: 40px; height: 40px; background: var(--sn-acc); color: #fff; }
+.sn-k.play:hover { background: color-mix(in srgb, var(--sn-acc) 88%, #fff); }
+.sn-k.play { box-shadow: 0 3px 0 rgba(0,0,0,.22), inset 0 2px 0 rgba(255,255,255,.4); }
+.sn-k.play svg { width: 18px; height: 18px; }
+.sn-root:has([data-melo="pause-icon"][style*="block"]) .sn-k.play { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.22), inset 0 2px 0 rgba(255,255,255,.3); }
+
+/* shorter windows: the stars + lyric row goes first; very narrow windows drop the album */
+@container (max-height: 173px) { .sn-sub { display: none; } }
+@container (max-width: 430px) { .sn-album, .sn-tools [data-melo="toggle-playlist"], .sn-tools [data-melo="toggle-lyrics"] { display: none; } .sn-deck { gap: 4px; } .sn-k { width: 30px; height: 30px; } .sn-k.sm { width: 26px; height: 26px; } .sn-k.play { width: 38px; height: 38px; } }
+</style>
+</head>
+<body data-window-width="460" data-window-height="176" data-min-width="400" data-min-height="154" data-max-width="700" data-max-height="240" data-resizable="true">
+<div id="melo-player">
+  <div class="sn-root">
+    <div class="sn-hill"></div><div class="sn-flowers"></div>
+    <i class="sn-ff a"></i><i class="sn-ff b"></i><i class="sn-ff c"></i><i class="sn-ff d"></i>
+
+    <header class="sn-top" data-tauri-drag-region>
+      <div class="sn-menu">
+        <input class="sn-chk" type="checkbox" id="snMenu" aria-label="Menu">
+        <label class="sn-brand" for="snMenu" title="Menu"><i></i>snailpace</label>
+        <label class="sn-scrim" for="snMenu" aria-hidden="true"></label>
+        <div class="sn-pop">
+          <label class="sn-item" for="snMenu" data-melo="add-files">Add files</label>
+          <label class="sn-item" for="snMenu" data-melo="add-folder">Add folder</label>
+          <label class="sn-item" for="snMenu" data-melo="theme-toggle">Day ↔ Night</label>
+        </div>
+      </div>
+      <div class="sn-tools">
+        <button type="button" data-melo="toggle-library" title="Library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v16M10 6v14M15 4.5l4 15"/></svg></button>
+        <button type="button" data-melo="toggle-playlist" title="Queue window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M8 10h8M8 14h5"/></svg></button>
+        <button type="button" data-melo="toggle-eq" title="Equalizer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 4v16M12 4v16M18 4v16"/><circle cx="6" cy="14" r="2" fill="currentColor"/><circle cx="12" cy="8" r="2" fill="currentColor"/><circle cx="18" cy="15" r="2" fill="currentColor"/></svg></button>
+        <button type="button" data-melo="toggle-lyrics" title="Lyrics window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M8 10h8M8 13h5"/></svg></button>
+        <button type="button" data-melo="toggle-settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+        <span class="sn-sep"></span>
+        <button type="button" data-melo="minimize" aria-label="minimize" title="Minimize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12"/></svg></button>
+        <button type="button" class="sn-x" data-melo="close" aria-label="close" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+    </header>
+
+    <div class="sn-cover">
+      <img data-melo="cover" alt="Cover" style="display:none">
+      <div class="sn-cover-fb" data-melo="cover-fallback"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 35V12l20-4v22"/><circle cx="13" cy="35" r="5"/><circle cx="33" cy="30" r="5"/></svg></div>
+    </div>
+    <div class="sn-vol">
+      <span class="ico" data-melo="volume-icon" title="Mute">
+        <svg class="w" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19zM15.5 9.5a4 4 0 0 1 0 5"/></svg>
+        <svg class="m" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19zM22 9l-6 6M16 9l6 6"/></svg>
+      </span>
+      <input class="sn-vr" type="range" data-melo="volume" min="0" max="100" value="60" aria-label="Volume">
+      <span class="sn-pct" data-melo="volume-pct"></span>
+    </div>
+
+    <main class="sn-main">
+      <div class="sn-title" data-melo="title">No track loaded</div>
+      <div class="sn-meta"><span class="sn-artist" data-melo="artist">Add music to begin</span><span class="sn-album" data-melo="album"></span></div>
+      <div class="sn-sub">
+        <div class="sn-rating" data-melo="rating"></div>
+        <div class="sn-lyric" data-melo="current-lyric" aria-live="polite" title="Click to seek"></div>
+      </div>
+      <span class="sn-hidden" hidden data-melo="codec"></span><span hidden data-melo="specs"></span>
+
+      <div class="sn-path">
+        <span class="sn-time" data-melo="current-time">0:00</span>
+        <input class="sn-seek" type="range" data-melo="seek" min="0" max="100" value="0" aria-label="Seek">
+        <span class="sn-time end" data-melo="duration">0:00</span>
+      </div>
+
+      <div class="sn-deck">
+        <button type="button" class="sn-k sm" data-melo="shuffle" title="Shuffle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+        <button type="button" class="sn-k" data-melo="prev" title="Previous"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="5" width="3" height="14" rx="1.2"/><path d="M20 5.6v12.8a.8.8 0 0 1-1.25.66L9.5 12.66a.8.8 0 0 1 0-1.32l9.25-6.4A.8.8 0 0 1 20 5.6z"/></svg></button>
+        <button type="button" class="sn-k play" data-melo="play" title="Play / Pause">
+          <svg data-melo="pause-icon" viewBox="0 0 24 24" fill="currentColor" style="display:none"><rect x="6" y="5" width="4.4" height="14" rx="1.6"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.6"/></svg>
+          <svg data-melo="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M7.2 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5a1 1 0 0 0-1.5.86z"/></svg>
+        </button>
+        <button type="button" class="sn-k" data-melo="stop" title="Stop"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></button>
+        <button type="button" class="sn-k" data-melo="next" title="Next"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="17" y="5" width="3" height="14" rx="1.2"/><path d="M4 5.6v12.8a.8.8 0 0 0 1.25.66l9.25-6.4a.8.8 0 0 0 0-1.32L5.25 4.94A.8.8 0 0 0 4 5.6z"/></svg></button>
+        <button type="button" class="sn-k sm" data-melo="repeat" title="Repeat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></svg></button>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

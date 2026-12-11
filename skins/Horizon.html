@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Melo — Horizon</title>
+<style>
+  /* ------------------------------------------------------------------
+     HORIZON — the seek bar IS a landscape.
+     A wide, quiet card whose bottom edge is a strip of mountains under a
+     night sky. As the song plays, dawn spreads across the sky behind the
+     ridge, and the sun that you can grab and drag rises along the horizon
+     (and slips behind the peaks near the start and the end).
+     Synced lyrics replace the visualizer strip. HTML/CSS only.
+     ------------------------------------------------------------------ */
+  :root,
+  :root[data-theme="light"],
+  [data-theme="light"] {
+    --hz-bg: #fbf2e8;
+    --hz-bg2: #f6e6dc;
+    --hz-ink: #2d2547;
+    --hz-soft: #655b82;
+    --hz-mute: #a095b8;
+    --hz-line: rgba(45, 37, 71, .13);
+    --hz-wash: rgba(45, 37, 71, .07);
+    --hz-glass: rgba(255, 255, 255, .6);
+    /* the landscape: unplayed = pale dusk, played = dawn */
+    --hz-night-top: #bdb6e6;
+    --hz-night-bot: #eadcf0;
+    --hz-day-top: color-mix(in srgb, var(--accent) 60%, #f3d6ff);
+    --hz-day-bot: color-mix(in srgb, var(--accent) 35%, #fff1b8);
+    --hz-ridge-back: rgba(76, 58, 120, .30);
+    --hz-ridge-front: rgba(60, 44, 100, .62);
+    --hz-shadow: 0 24px 50px -20px rgba(80, 50, 70, .45);
+    --accent: #ec6a4f;
+    --accent-hover: #df563b;
+    --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+    --visualizer: #ec6a4f;
+    --track-bg: rgba(45, 37, 71, .14);
+  }
+  :root[data-theme="dark"],
+  [data-theme="dark"] {
+    --hz-bg: #0f1228;
+    --hz-bg2: #171a3a;
+    --hz-ink: #f6ecf0;
+    --hz-soft: #c3b8d2;
+    --hz-mute: #857b9e;
+    --hz-line: rgba(246, 236, 240, .14);
+    --hz-wash: rgba(246, 236, 240, .08);
+    --hz-glass: rgba(255, 255, 255, .06);
+    --hz-night-top: #0a0e26;
+    --hz-night-bot: #25235a;
+    --hz-day-top: color-mix(in srgb, var(--accent) 50%, #3a2a6a);
+    --hz-day-bot: color-mix(in srgb, var(--accent) 80%, #ffd89a);
+    --hz-ridge-back: rgba(8, 10, 30, .42);
+    --hz-ridge-front: rgba(6, 8, 24, .82);
+    --hz-shadow: 0 24px 50px -20px rgba(0, 0, 0, .8);
+    --accent: #ff9d5c;
+    --accent-hover: #ffb27d;
+    --accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
+    --accent-glow: color-mix(in srgb, var(--accent) 50%, transparent);
+    --visualizer: #ffb27d;
+    --track-bg: rgba(246, 236, 240, .16);
+  }
+
+  * { box-sizing: border-box; }
+
+  /* preview backdrop (only when the file is opened outside the app) */
+  body:not(.tauri-main):has(#melo-player) {
+    min-height: 100vh; margin: 0; padding: 24px;
+    display: grid; place-items: center; overflow: hidden;
+    background: #090b1c; color: var(--hz-ink);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+
+  /* ---------------- card ---------------- */
+  #melo-player,
+  body.tauri-main .player-card,
+  body.custom-skin-active .player-card {
+    width: 600px; height: 340px; min-width: 600px; min-height: 340px;
+    margin: 0; padding: 0;
+    position: relative; overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 32px minmax(0, 1fr) 28px 72px 46px;
+    row-gap: 4px;
+    border-radius: 26px;
+    color: var(--hz-ink);
+    background: linear-gradient(180deg, var(--hz-bg) 0%, var(--hz-bg2) 100%);
+    box-shadow: inset 0 0 0 1.5px var(--hz-line), var(--hz-shadow);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  body.tauri-main .player-card {
+    width: 100% !important; height: 100vh !important;
+    min-height: 0 !important; max-height: 100vh !important;
+    border-radius: 26px !important; box-shadow: inset 0 0 0 1.5px var(--hz-line) !important;
+  }
+
+  .hz-bar button, .hz-bar .hz-menu, .hz-viz, .hz-lyric, .hz-panel,
+  .hz-land input, .hz-foot button, .hz-foot input, .hz-vol-ico { -webkit-app-region: no-drag; }
+  button:focus-visible, [data-melo]:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------------- top bar (drags the window) ---------------- */
+  .hz-bar { position: relative; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 8px 14px 0 18px; min-width: 0; }
+  .hz-menu { position: relative; display: flex; align-items: center; margin-right: auto; }
+  .hz-brand {
+    display: flex; align-items: center; gap: 8px; height: 22px; cursor: default;
+    font-size: 11px; font-weight: 800; letter-spacing: .24em; text-transform: uppercase; color: var(--hz-soft);
+  }
+  .hz-brand i { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, var(--accent) 60%); box-shadow: 0 0 10px var(--accent-glow); }
+  .hz-pop {
+    position: absolute; top: calc(100% + 4px); left: -8px; z-index: 30; display: none; flex-direction: column; gap: 2px;
+    min-width: 156px; padding: 6px; margin-top: 0; border-radius: 16px;
+    background: var(--hz-bg2); box-shadow: inset 0 0 0 1px var(--hz-line), 0 16px 34px -12px rgba(0, 0, 0, .55);
+  }
+  /* an invisible bridge keeps the hover alive between the brand and the list */
+  .hz-pop::before { content: ""; position: absolute; left: 0; right: 0; top: -12px; height: 12px; }
+  .hz-menu:hover .hz-pop, .hz-menu:has(:focus-visible) .hz-pop { display: flex; animation: hz-in .16s ease-out; }
+  .hz-bar .hz-pop button {
+    display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: auto; height: 30px; padding: 0 10px;
+    border-radius: 11px; color: var(--hz-ink); background: transparent;
+    font: 600 11.5px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  .hz-bar .hz-pop button:hover { background: var(--hz-wash); }
+  .hz-pop svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--hz-soft); }
+  .hz-bar button {
+    width: 24px; height: 24px; padding: 0; border: 0; border-radius: 8px; flex-shrink: 0;
+    display: grid; place-items: center; cursor: pointer; color: var(--hz-soft); background: transparent;
+    transition: background .15s ease, color .15s ease, transform .12s ease;
+  }
+  .hz-bar button:hover { color: var(--hz-ink); background: var(--hz-wash); }
+  .hz-bar button:active { transform: scale(.9); }
+  .hz-bar svg { width: 14px; height: 14px; }
+  .hz-bar .hz-sep { width: 1px; height: 12px; margin: 0 5px; background: var(--hz-line); flex-shrink: 0; }
+  .hz-bar button.close:hover { color: #fff; background: var(--accent); }
+
+  /* ---------------- hero: cover + text ---------------- */
+  .hz-hero { position: relative; z-index: 1; display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: 26px; align-items: center; margin: 0 30px; min-height: 0; }
+  .hz-cover {
+    position: relative; width: 132px; height: 132px;
+    border-radius: 30px; background: linear-gradient(135deg, var(--hz-day-top), var(--hz-day-bot));
+    box-shadow: 0 14px 26px -12px rgba(0, 0, 0, .55), 0 0 0 1px var(--hz-line);
+  }
+  .hz-cover::after {   /* a thin ring, offset like a lens rim */
+    content: ""; position: absolute; inset: -6px; border-radius: 36px; pointer-events: none;
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  .hz-cover .hz-pic { position: absolute; inset: 0; overflow: hidden; border-radius: 30px; }
+  .hz-cover img { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hz-face { position: absolute; inset: 0; z-index: 1; display: grid !important; place-items: center; }
+  .hz-face svg { width: 58%; height: auto; color: rgba(255, 255, 255, .85); }
+  #melo-player:has([data-melo="pause-icon"][style*="block"]) .hz-cover::after,
+  .player-card:has([data-melo="pause-icon"][style*="block"]) .hz-cover::after { animation: hz-ring 3.6s ease-in-out infinite; }
+
+  .hz-text { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 3px; }
+  .hz-title, .hz-artist, .hz-album { max-width: 100%; unicode-bidi: plaintext; text-align: start; }
+  .hz-title {
+    font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    font-size: 27px; font-weight: 300; letter-spacing: .005em; line-height: 1.15;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+  }
+  .hz-artist { margin-top: 2px; font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hz-album { font-size: 12px; font-style: italic; font-weight: 500; color: var(--hz-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hz-album:empty { display: none; }
+  .hz-rate { display: flex; align-items: center; gap: 2px; height: 17px; margin-top: 4px; min-width: 0; min-height: 0; top: 0px;}
+  .hz-rate[hidden], .hz-rate:empty { display: none !important; }
+  .hz-rate .rate-star {
+    padding: 0 1px 0 0; margin: 0; border: 0; background: none; cursor: pointer;
+    font-size: 16px; line-height: 17px; color: var(--hz-mute); opacity: .65;
+    transition: color .12s ease, transform .1s ease, opacity .12s ease;
+  }
+  .hz-rate .rate-star:hover { transform: translateY(-1px) scale(1.15); opacity: 1; }
+  .hz-rate .rate-star.on { color: var(--accent); opacity: 1; }
+  .hz-rate .rate-star.pv-add { color: var(--accent); opacity: .5; }
+  .hz-rate .rate-star.pv-remove { opacity: .3; }
+  .hz-tags { display: flex; align-items: center; gap: 8px; margin-top: 3px; min-width: 0; font-size: 10px; font-weight: 600; letter-spacing: .06em; color: var(--hz-mute); }
+  .hz-tags > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hz-chip { flex-shrink: 0; padding: 1px 8px; border-radius: 6px; color: var(--hz-ink); background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+  .hz-chip:empty { display: none; }
+
+  /* ---------------- visualizer strip, lyric laid over it ---------------- */
+  .hz-vizrow { position: relative; z-index: 1; margin: 0 30px; min-width: 0; }
+  .hz-viz { position: absolute; inset: 0; cursor: pointer; border-radius: 14px; overflow: hidden; }
+  .hz-viz canvas { width: 100% !important; height: 100% !important; display: block; }
+  .hz-lyric {
+    display: none; position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; min-height: 28px;
+    padding: 4px 30px; cursor: pointer; text-align: center; unicode-bidi: plaintext;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 12.5px; font-weight: 600; line-height: 20px; color: var(--hz-ink);
+    border-radius: 14px;
+    /* calm, static tint: no left-to-right fill sweep (it flickered on fast lines) */
+    background: color-mix(in srgb, var(--accent) 16%, var(--hz-glass));
+    box-shadow: inset 0 0 0 1px var(--hz-line);
+  }
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .hz-lyric { display: block; }
+  .hz-lyric.melo-lyric-empty, .hz-lyric:empty { display: none !important; }
+  .hz-lyric.melo-lyric-tick { animation: hz-line .18s ease-out both; }
+  html.melo-show-playlist .hz-lyric, html.melo-show-lyrics .hz-lyric { display: none !important; }
+  html.melo-show-playlist .hz-viz, html.melo-show-lyrics .hz-viz { visibility: hidden; }
+  /* a showing lyric line covers the strip, so the visualizer is switched off (skins/README.md §5.5) */
+  html.melo-lyric-skin-on.melo-has-synced-lyrics .hz-vizrow:has(.hz-lyric:not(.melo-lyric-empty):not(:empty)) .hz-viz { display: none; }
+  .hz-lyric {
+    --melo-lyric-nav-size: 19px;
+    --melo-lyric-nav-inset: 4px;
+    --melo-lyric-nav-bg: var(--hz-bg2);
+    --melo-lyric-nav-bg-hover: color-mix(in srgb, var(--accent) 55%, var(--hz-bg2));
+  }
+  .melo-lyric-nav-btn { color: var(--hz-ink) !important; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--hz-line); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .melo-lyric-nav-btn:disabled { opacity: .3; }
+
+  /* ---------------- the landscape seek ---------------- */
+  .hz-land {
+    position: relative; z-index: 1; height: 72px; overflow: hidden;
+    background: linear-gradient(180deg, var(--hz-night-top), var(--hz-night-bot));
+    box-shadow: inset 0 1px 0 var(--hz-line);
+  }
+  /* unplayed = night/dusk (the base); the played part paints dawn over it */
+  .hz-range { -webkit-appearance: none; appearance: none; outline: none; cursor: pointer; margin: 0; background: transparent; }
+  .hz-land .hz-range.is-seek { position: absolute; inset: 0; width: 100%; height: 72px; }
+  .hz-range.is-seek::-webkit-slider-runnable-track {
+    height: 72px;
+    background: linear-gradient(180deg, var(--hz-day-top), var(--hz-day-bot)) left top / var(--progress, 0%) 100% no-repeat;
+  }
+  .hz-range.is-seek::-moz-range-track {
+    height: 72px;
+    background: linear-gradient(180deg, var(--hz-day-top), var(--hz-day-bot)) left top / var(--progress, 0%) 100% no-repeat;
+  }
+  /* the sun — sits low, so the ridge in front hides its lower half */
+  .hz-range.is-seek::-webkit-slider-thumb {
+    -webkit-appearance: none; box-sizing: border-box; width: 36px; height: 36px; margin-top: 22px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 34%, #fffbe8, #ffd978 55%, #ffb347);
+    box-shadow: 0 0 0 5px rgba(255, 217, 120, .22), 0 0 26px 8px rgba(255, 190, 90, .55);
+    border: 0; transition: transform .16s cubic-bezier(.3, 1.6, .5, 1);
+  }
+  .hz-range.is-seek::-moz-range-thumb {
+    box-sizing: border-box; width: 36px; height: 36px; border-radius: 50%; border: 0;
+    background: radial-gradient(circle at 38% 34%, #fffbe8, #ffd978 55%, #ffb347);
+    box-shadow: 0 0 0 5px rgba(255, 217, 120, .22), 0 0 26px 8px rgba(255, 190, 90, .55);
+  }
+  .hz-range.is-seek:hover::-webkit-slider-thumb, .hz-range.is-seek:active::-webkit-slider-thumb { transform: scale(1.12); }
+  /* two ridges, painted over the sun */
+  .hz-ridge {
+    position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    background-repeat: no-repeat; background-size: 100% 100%;
+  }
+  /* ridges are masks, coloured with theme variables */
+  .hz-ridge { -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; }
+  .hz-ridge.back  { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 72' preserveAspectRatio='none'%3E%3Cpath d='M0 50 L50 34 L104 46 L168 22 L226 44 L290 28 L350 48 L424 24 L486 44 L548 30 L600 46 V72 H0Z' fill='%23000'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 72' preserveAspectRatio='none'%3E%3Cpath d='M0 50 L50 34 L104 46 L168 22 L226 44 L290 28 L350 48 L424 24 L486 44 L548 30 L600 46 V72 H0Z' fill='%23000'/%3E%3C/svg%3E"); background: var(--hz-ridge-back); }
+  .hz-ridge.front { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 72' preserveAspectRatio='none'%3E%3Cpath d='M0 62 L70 48 L140 60 L236 44 L326 60 L402 48 L500 62 L600 50 V72 H0Z' fill='%23000'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 72' preserveAspectRatio='none'%3E%3Cpath d='M0 62 L70 48 L140 60 L236 44 L326 60 L402 48 L500 62 L600 50 V72 H0Z' fill='%23000'/%3E%3C/svg%3E"); background: var(--hz-ridge-front); }
+  .hz-time { position: absolute; z-index: 4; bottom: 6px; pointer-events: none; font-size: 10.5px; font-weight: 800; letter-spacing: .04em; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .9); text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+  .hz-time.start { left: 30px; }
+  .hz-time.end { right: 30px; }
+  /* Waveform seek bar (optional: Settings → Waveform seek bar; see skins/README.md §5.7b):
+     it lies over the front ridge, between the two time labels. */
+  [data-melo="waveform"] {
+    --melo-wave-played: #ffe2a3;
+    --melo-wave-rest: rgba(255, 255, 255, .38);
+    display: none; position: absolute; z-index: 5; left: 78px; right: 78px; bottom: 6px; height: 24px;
+    cursor: pointer; touch-action: none; -webkit-app-region: no-drag;
+  }
+  html.melo-wave-on [data-melo="waveform"] { display: block; }
+  html.melo-wave-on #seekBar,
+  html.melo-wave-on [data-melo="seek"] { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; pointer-events: none !important; }
+
+  /* ---------------- footer: transport, volume, tabs ---------------- */
+  .hz-foot { position: relative; z-index: 1; display: flex; align-items: center; gap: 18px; min-width: 0; padding: 0 22px 4px 26px; }
+  .hz-ctl { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+  .hz-btn {
+    flex-shrink: 0; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    color: var(--hz-soft); background: transparent; border: 0; border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--hz-line);
+    transition: transform .12s cubic-bezier(.3, 1.6, .5, 1), background .15s ease, color .15s ease;
+  }
+  .hz-btn:hover { color: var(--hz-ink); background: var(--hz-wash); transform: translateY(-1px); }
+  .hz-btn:active { transform: scale(.92); }
+  .hz-btn svg { width: 14px; height: 14px; }
+  .hz-btn.small { width: 28px; height: 28px; }
+  .hz-btn.small svg { width: 12px; height: 12px; }
+  .hz-btn.active { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .hz-play {
+    width: 68px; height: 38px; border-radius: 19px; color: #1b1330; background: var(--accent);
+    box-shadow: 0 8px 20px -8px var(--accent-glow);
+  }
+  .hz-play:hover { color: #1b1330; background: var(--accent-hover); transform: translateY(-1px); }
+  .hz-play svg { width: 20px; height: 20px; }
+  .hz-vol { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; max-width: 190px; margin-left: auto; }
+  .hz-vol-ico { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; flex-shrink: 0; display: grid; place-items: center; color: var(--hz-soft); transition: background .15s ease, color .15s ease, opacity .15s ease; }
+  .hz-vol-ico:hover { color: var(--hz-ink); background: var(--hz-wash); }
+  .hz-vol-ico.muted { opacity: .45; }
+  .hz-vol-ico svg { width: 15px; height: 15px; }
+  .hz-range.is-vol { flex: 1 1 auto; width: auto; min-width: 0; height: 18px; }
+  .hz-range.is-vol::-webkit-slider-runnable-track { height: 3px; border-radius: 999px; background: linear-gradient(to right, var(--hz-soft) var(--vol, 60%), var(--track-bg) var(--vol, 60%)); }
+  .hz-range.is-vol::-moz-range-track { height: 3px; border-radius: 999px; background: linear-gradient(to right, var(--hz-soft) var(--vol, 60%), var(--track-bg) var(--vol, 60%)); }
+  .hz-range.is-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; margin-top: -4px; border-radius: 50%; background: var(--hz-soft); border: 0; box-shadow: 0 0 0 3px var(--hz-bg2); }
+  .hz-range.is-vol::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: var(--hz-soft); border: 0; }
+  .hz-pct { flex: 0 0 28px; text-align: right; font-size: 10px; font-weight: 700; color: var(--hz-soft); font-variant-numeric: tabular-nums; }
+  .hz-tab {
+    flex-shrink: 0; height: 24px; padding: 0 11px; border: 0; border-radius: 999px; cursor: pointer;
+    color: var(--hz-soft); background: transparent; box-shadow: inset 0 0 0 1px var(--hz-line);
+    font: 700 10px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase;
+    transition: background .15s ease, color .15s ease;
+  }
+  .hz-tab:hover { color: var(--hz-ink); background: var(--hz-wash); }
+  .hz-tabs { display: flex; gap: 6px; flex-shrink: 0; }
+  html.melo-show-playlist [data-melo="toggle-embedded-playlist"],
+  html.melo-show-lyrics [data-melo="toggle-embedded-lyrics"] { color: #1b1330; background: var(--accent); box-shadow: none; }
+
+  /* ---------------- queue / lyrics: a sheet over the hero ---------------- */
+  .hz-panel {
+    display: none; position: absolute; left: 16px; right: 16px; top: 38px; bottom: 126px; z-index: 8;
+    border-radius: 20px; overflow: hidden;
+    background: color-mix(in srgb, var(--hz-bg2) 94%, var(--hz-ink));
+    box-shadow: inset 0 0 0 1px var(--hz-line), 0 14px 30px -12px rgba(0, 0, 0, .5);
+  }
+  html.melo-show-playlist .hz-panel, html.melo-show-lyrics .hz-panel { display: block; animation: hz-in .2s ease-out; }
+  .hz-embed { position: absolute; inset: 0; overflow: auto; padding: 8px 10px; display: none !important; font-size: 12px; }
+  html.melo-show-playlist [data-melo="embedded-playlist"],
+  html.melo-show-lyrics [data-melo="embedded-lyrics"] { display: block !important; }
+  html.melo-show-lyrics [data-melo="embedded-playlist"] { display: none !important; }
+  .hz-embed .embedded-playlist, .hz-embed .embedded-lyrics { height: 100% !important; min-height: 100%; }
+  .hz-embed .embedded-playlist-row { border-radius: 10px; padding: 3px 10px; gap: 8px; color: var(--hz-ink); font-weight: 500; }
+  .hz-embed .embedded-playlist-row:hover { background: var(--hz-wash); }
+  .hz-embed .embedded-playlist-row.active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+  .hz-embed .embedded-playlist-row.active .t-title { color: var(--accent); font-weight: 700; }
+  .hz-embed .embedded-playlist-mini .t-title { color: var(--hz-ink); }
+  .hz-embed .track-cover-mini { border-radius: 8px; }
+  .hz-embed .embedded-playlist-empty { color: var(--hz-mute); padding: 24px 8px; text-align: center; }
+  .hz-embed .embedded-lyrics-title { display: none; }
+  .hz-embed .lyric-line { font-size: 13px; font-weight: 500; line-height: 1.6; padding: 3px 10px; border-radius: 10px; color: var(--hz-mute); transform: none !important; text-shadow: none; unicode-bidi: plaintext; text-align: center; }
+  .hz-embed .lyric-line:hover { color: var(--hz-soft); background: var(--hz-wash); }
+  .hz-embed .lyric-line.passed { color: var(--hz-soft); opacity: .6; }
+  .hz-embed .lyric-line.active { font-size: 15px; font-weight: 700; color: var(--accent); }
+  .hz-embed .embedded-lyrics:empty::after { content: "No synced lyrics for this track"; display: block; padding: 24px 8px; text-align: center; font-size: 11.5px; font-weight: 600; color: var(--hz-mute); }
+  .hz-embed, .hz-embed .embedded-playlist, .hz-embed .embedded-lyrics { scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+  .hz-embed::-webkit-scrollbar, .hz-embed .embedded-playlist::-webkit-scrollbar, .hz-embed .embedded-lyrics::-webkit-scrollbar { width: 6px; }
+  .hz-embed::-webkit-scrollbar-track, .hz-embed .embedded-playlist::-webkit-scrollbar-track, .hz-embed .embedded-lyrics::-webkit-scrollbar-track { background: transparent; margin: 10px 0; }
+  .hz-embed::-webkit-scrollbar-thumb, .hz-embed .embedded-playlist::-webkit-scrollbar-thumb, .hz-embed .embedded-lyrics::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 999px; min-height: 24px; }
+
+  @keyframes hz-ring { 0%, 100% { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); } 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 75%, transparent), 0 0 18px var(--accent-glow); } }
+  @keyframes hz-line { from { opacity: .55; } to { opacity: 1; } }
+  @keyframes hz-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .hz-cover::after, .hz-lyric, .hz-panel, .hz-pop { animation: none !important; }
+  }
+</style>
+</head>
+<body data-window-width="600" data-window-height="340" data-min-width="600" data-min-height="340" data-max-width="600" data-max-height="340" data-resizable="false">
+<div id="melo-player">
+
+  <header class="hz-bar" data-tauri-drag-region>
+    <div class="hz-menu">
+      <div class="hz-brand" title="Melo"><i></i><span>Horizon</span></div>
+      <div class="hz-pop">
+        <button type="button" data-melo="add-files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 12v6M9 15h6"/></svg>
+          Add files
+        </button>
+        <button type="button" data-melo="add-folder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Add folder
+        </button>
+        <button type="button" data-melo="theme-toggle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          Light / dark
+        </button>
+      </div>
+    </div>
+    <button type="button" data-melo="toggle-library" title="Library">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg>
+    </button>
+    <button type="button" data-melo="toggle-playlist" title="Queue window">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6M12 12H3M16 6H3M12 18H3"/><circle cx="18.5" cy="18" r="2.5"/></svg>
+    </button>
+    <button type="button" data-melo="toggle-eq" title="Equalizer">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/></svg>
+    </button>
+    <button type="button" data-melo="toggle-lyrics" title="Lyrics window">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5h12v14H4zM16 8h4v8h-4"/></svg>
+    </button>
+    <button type="button" data-melo="toggle-settings" title="Settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l-2.86 2.86A1.7 1.7 0 0 0 15 19.4 1.7 1.7 0 0 0 14 21h-4a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.88.34l-2.86-2.86A1.7 1.7 0 0 0 4.6 15 1.7 1.7 0 0 0 3 14v-4a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.34-1.88l2.86-2.86A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3h4a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.88-.34l2.86 2.86A1.7 1.7 0 0 0 19.4 9 1.7 1.7 0 0 0 21 10v4a1.7 1.7 0 0 0-1.6 1z"/></svg>
+    </button>
+    <span class="hz-sep" aria-hidden="true"></span>
+    <button type="button" data-melo="minimize" title="Minimize" aria-label="minimize">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>
+    </button>
+    <button type="button" class="close" data-melo="close" title="Close" aria-label="close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </header>
+
+  <section class="hz-hero">
+    <div class="hz-cover">
+      <div class="hz-pic">
+        <img data-melo="cover" alt="" style="display:none" />
+        <div class="hz-face" data-melo="cover-fallback">
+          <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="32" cy="38" r="11"/><path d="M32 16v6M16 38h-6M54 38h-6M20.5 26.5l-4-4M43.5 26.5l4-4"/><path d="M8 52h48" />
+          </svg>
+        </div>
+      </div>
+    </div>
+    <div class="hz-text">
+      <div class="hz-title" data-melo="title">Nothing playing</div>
+      <div class="hz-rate" id="trackRating" data-melo="rating" role="radiogroup" aria-label="Rating"></div>
+      <div class="hz-artist" data-melo="artist">Add some music</div>
+      <div class="hz-album" data-melo="album"></div>
+      <div class="hz-tags">
+        <span class="hz-chip" data-melo="codec"></span>
+        <span data-melo="specs"></span>
+      </div>
+    </div>
+  </section>
+
+  <div class="hz-vizrow">
+    <div class="hz-viz" data-melo="visualizer" data-bars="64"></div>
+    <div class="hz-lyric" data-melo="current-lyric" aria-live="polite"></div>
+  </div>
+
+  <div class="hz-land">
+    <input class="hz-range is-seek" type="range" min="0" max="100" value="0" data-melo="seek" aria-label="Seek" />
+    <div class="hz-ridge back" aria-hidden="true"></div>
+    <div class="hz-ridge front" aria-hidden="true"></div>
+    <span class="hz-time start" data-melo="current-time">0:00</span>
+    <div data-melo="waveform"></div>
+    <span class="hz-time end" data-melo="duration">0:00</span>
+  </div>
+
+  <footer class="hz-foot">
+    <div class="hz-ctl">
+      <button class="hz-btn small" type="button" data-melo="shuffle" title="Shuffle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20l8-8M21 3l-8 8M16 21h5v-5M4 4l5 5M9 15l-5 5"/></svg>
+      </button>
+      <button class="hz-btn" type="button" data-melo="prev" title="Previous">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2.4v12H6zm4 6 8.5 6V6z"/></svg>
+      </button>
+      <button class="hz-btn hz-play" type="button" data-melo="play" title="Play / Pause">
+        <svg data-melo="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <svg data-melo="pause-icon" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+      </button>
+      <button class="hz-btn small" type="button" data-melo="stop" title="Stop">
+        <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>
+      </button>
+      <button class="hz-btn" type="button" data-melo="next" title="Next">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="m6 18 8.5-6L6 6v12zM15.6 6v12H18V6h-2.4z"/></svg>
+      </button>
+      <button class="hz-btn small" type="button" data-melo="repeat" title="Repeat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+      </button>
+    </div>
+    <div class="hz-vol">
+      <span class="hz-vol-ico" data-melo="volume-icon" title="Mute">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.08"/></svg>
+      </span>
+      <input class="hz-range is-vol" type="range" min="0" max="100" value="60" data-melo="volume" aria-label="Volume" />
+      <span class="hz-pct" data-melo="volume-pct">60%</span>
+    </div>
+    <div class="hz-tabs">
+      <button class="hz-tab" type="button" data-melo="toggle-embedded-playlist" title="Queue">Queue</button>
+      <button class="hz-tab" type="button" data-melo="toggle-embedded-lyrics" title="Lyrics">Lyrics</button>
+    </div>
+  </footer>
+
+  <div class="hz-panel">
+    <div class="hz-embed" data-melo="embedded-playlist"></div>
+    <div class="hz-embed" data-melo="embedded-lyrics"></div>
+  </div>
+
+</div>
+</body>
+</html>
