@@ -333,11 +333,15 @@ fn preferred_popm(frames: &[&lofty::id3::v2::PopularimeterFrame<'_>]) -> Option<
 
 /// Reads the star rating of an MP3's ID3v2 tag (POPM). Missing tag = 0.
 pub fn read_rating_mpeg(path: &Path) -> u8 {
+    let Ok(mut f) = fs::File::open(path) else { return 0 };
+    read_rating_mpeg_from(&mut f)
+}
+
+fn read_rating_mpeg_from<R: std::io::Read + std::io::Seek>(f: &mut R) -> u8 {
     use lofty::config::ParseOptions;
     use lofty::id3::v2::Frame;
     use lofty::mpeg::MpegFile;
-    let Ok(mut f) = fs::File::open(path) else { return 0 };
-    let Ok(file) = MpegFile::read_from(&mut f, ParseOptions::new().read_properties(false)) else { return 0 };
+    let Ok(file) = MpegFile::read_from(f, ParseOptions::new().read_properties(false)) else { return 0 };
     let Some(tag) = file.id3v2() else { return 0 };
     let frames: Vec<&lofty::id3::v2::PopularimeterFrame<'_>> = (&*tag).into_iter().filter_map(|fr| match fr { Frame::Popularimeter(p) => Some(p), _ => None }).collect();
     preferred_popm(&frames).map(|i| stars_from_popm(frames[i].rating)).unwrap_or(0)
@@ -374,6 +378,60 @@ pub fn set_rating_mpeg(path: &Path, stars: u8) -> Result<(), String> {
     }
     use lofty::file::AudioFile as _;
     file.save_to_path(path, WriteOptions::default()).map_err(|e| format!("Writing the rating failed: {e}"))
+}
+
+static STRIP_EXTRA_ID3: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Settings → General → "Merge and remove extra ID3 tags when saving".
+/// Off (default): extra ID3v2 tags are kept as they are. On: whatever the first
+/// tag lacks is copied into it, then the extra tags are removed.
+pub fn set_strip_extra_id3(on: bool) { STRIP_EXTRA_ID3.store(on, std::sync::atomic::Ordering::Relaxed); }
+fn strip_extra_id3() -> bool { STRIP_EXTRA_ID3.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// Splits the bytes of back-to-back ID3v2 tags into one slice per tag.
+fn split_id3v2_tags(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while pos + 10 <= bytes.len() && &bytes[pos..pos + 3] == b"ID3" && bytes[pos + 6..pos + 10].iter().all(|b| b & 0x80 == 0) {
+        let body = bytes[pos + 6..pos + 10].iter().fold(0usize, |n, b| (n << 7) | *b as usize);
+        let footer = if bytes[pos + 5] & 0x10 != 0 { 10 } else { 0 };
+        let end = (pos + 10 + body + footer).min(bytes.len());
+        out.push(&bytes[pos..end]);
+        pos = end;
+    }
+    out
+}
+
+/// Reads one extra ID3v2 tag by putting it in front of a little real audio
+/// (lofty only parses tags in the context of a file).
+fn parse_extra_tag(tag_bytes: &[u8], audio_sample: &[u8]) -> Option<(Tag, u8)> {
+    use lofty::config::{ParseOptions, ParsingMode};
+    let mut buf = Vec::with_capacity(tag_bytes.len() + audio_sample.len());
+    buf.extend_from_slice(tag_bytes);
+    buf.extend_from_slice(audio_sample);
+    let opts = ParseOptions::new().parsing_mode(ParsingMode::Relaxed);
+    let tagged = lofty::probe::Probe::new(std::io::Cursor::new(&buf)).options(opts).guess_file_type().ok()?.read().ok()?;
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?.clone();
+    let stars = read_rating_mpeg_from(&mut std::io::Cursor::new(&buf));
+    Some((tag, stars))
+}
+
+/// Copies into `target` what it lacks: text items it has no value for and,
+/// when it has no cover, the extra tag's pictures. Never overwrites.
+fn merge_missing(target: &mut Tag, extra: &Tag) {
+    for item in extra.items() {
+        if target.get(item.key()).is_none() {
+            target.insert_unchecked(item.clone());
+        }
+    }
+    if target.pictures().is_empty() {
+        for p in extra.pictures() { target.push_picture(p.clone()); }
+    }
+}
+
+/// A copy of `tagged` (lofty's TaggedFile is not Clone).
+fn copy_tagged(tagged: &TaggedFile) -> TaggedFile {
+    TaggedFile::new(tagged.file_type(), tagged.properties().clone(), tagged.tags().to_vec())
 }
 
 /// Extra ID3v2 tags bigger than this are not moved around (a normal tag is a
@@ -451,10 +509,31 @@ pub fn write_safely_rated(path: &Path, tagged: &TaggedFile, mp3_rating: Option<u
             Err(e) => return cleanup(format!("Cannot prepare the file for writing: {e}")),
         };
     }
-    if let Err(e) = tagged.save_to_path(&tmp, WriteOptions::default()) {
+    // "Merge and remove" option: fill the first tag with what only the extra
+    // tags have, and do not put them back.
+    let mut merged: Option<TaggedFile> = None;
+    let mut rating = mp3_rating;
+    let remove_extras = !detached.is_empty() && strip_extra_id3() && is_mpeg(tagged);
+    if remove_extras {
+        let first_end = fs::File::open(&tmp).ok().and_then(|mut f| crate::library_db::id3v2_total_len(&mut f, 0)).unwrap_or(0);
+        let audio_len = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0).saturating_sub(first_end).min(64 * 1024);
+        let audio_sample = read_range(&tmp, first_end, audio_len).unwrap_or_default();
+        let mut m = copy_tagged(tagged);
+        let had_rating = read_rating_mpeg(&tmp);
+        for bytes in split_id3v2_tags(&detached) {
+            let Some((extra, stars)) = parse_extra_tag(bytes, &audio_sample) else { continue };
+            if let Some(t) = m.primary_tag_mut() { merge_missing(t, &extra); }
+            // The rating lives in a POPM frame (not in the generic tag): keep the first one found.
+            if rating.is_none() && had_rating == 0 && stars > 0 { rating = Some(stars); }
+        }
+        merged = Some(m);
+        detached = Vec::new();
+    }
+    let to_save = merged.as_ref().unwrap_or(tagged);
+    if let Err(e) = to_save.save_to_path(&tmp, WriteOptions::default()) {
         return cleanup(format!("Writing the tags failed: {e}"));
     }
-    if let (Some(stars), true) = (mp3_rating, is_mpeg(tagged)) {
+    if let (Some(stars), true) = (rating, is_mpeg(tagged)) {
         if let Err(e) = set_rating_mpeg(&tmp, stars) {
             return cleanup(e);
         }
@@ -532,6 +611,9 @@ mod stacked_id3_tests {
     use super::*;
     use lofty::file::TaggedFileExt;
 
+    // The strip option is a process-wide flag: tests that write must not overlap.
+    static FLAG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn syncsafe(n: usize) -> [u8; 4] { [((n >> 21) & 0x7f) as u8, ((n >> 14) & 0x7f) as u8, ((n >> 7) & 0x7f) as u8, (n & 0x7f) as u8] }
 
     /// An ID3v2 tag of exactly `total` bytes: one text frame, the rest padding.
@@ -592,6 +674,8 @@ mod stacked_id3_tests {
 
     #[test]
     fn writing_a_file_with_stacked_id3v2_tags_works_and_loses_nothing() {
+        let _g = FLAG.lock().unwrap_or_else(|e| e.into_inner());
+        set_strip_extra_id3(false);
         let d = tmpdir("write");
         let first = id3v2(3, "TIT2", "Old title", 4096);
         let extra = id3v2(4, "TPE1", "Stale advert", 1881);
@@ -619,6 +703,8 @@ mod stacked_id3_tests {
 
     #[test]
     fn rating_can_be_written_to_a_stacked_file_in_the_same_save() {
+        let _g = FLAG.lock().unwrap_or_else(|e| e.into_inner());
+        set_strip_extra_id3(false);
         let d = tmpdir("rating");
         let p = file(&d, "a.mp3", &[id3v2(3, "TIT2", "Old", 4096), id3v2(4, "TPE1", "Stale", 1881)], 40);
         let mut t = read(&p);
@@ -631,6 +717,8 @@ mod stacked_id3_tests {
 
     #[test]
     fn three_stacked_tags_and_a_single_tag_file_both_work() {
+        let _g = FLAG.lock().unwrap_or_else(|e| e.into_inner());
+        set_strip_extra_id3(false);
         let d = tmpdir("three");
         let extras = [id3v2(4, "TPE1", "Second", 700), id3v2(3, "TALB", "Third", 600)];
         let p = file(&d, "three.mp3", &[id3v2(3, "TIT2", "One", 2048), extras[0].clone(), extras[1].clone()], 30);
@@ -648,6 +736,58 @@ mod stacked_id3_tests {
         s.primary_tag_mut().unwrap().set_title("Solo 2".into());
         write_safely(&q, &s).unwrap();
         assert_eq!(title(&read(&q)).as_deref(), Some("Solo 2"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn strip_option_merges_missing_items_then_removes_the_extra_tags() {
+        let _g = FLAG.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tmpdir("strip");
+        // First tag: title only. Extra tag: title (must NOT win), genre and album (missing in the first).
+        let mut extra = id3v2(4, "TCON", "Rock", 1881);
+        // add an album frame inside the padding of the extra tag
+        let talb = { let mut f = b"TALB".to_vec(); f.extend_from_slice(&syncsafe(1 + 5)); f.extend_from_slice(&[0, 0, 3]); f.extend_from_slice(b"Album"); f };
+        let at = 10 + 10 + 1 + 4; // after the TCON frame (10 header + 1 enc + "Rock")
+        extra[at..at + talb.len()].copy_from_slice(&talb);
+        let p = file(&d, "s.mp3", &[id3v2(3, "TIT2", "Keep me", 4096), extra], 40);
+        let original_audio = audio(40);
+
+        set_strip_extra_id3(true);
+        let mut t = read(&p);
+        t.primary_tag_mut().unwrap().set_title("Edited".into());
+        let r = write_safely(&p, &t);
+        set_strip_extra_id3(false);
+        r.expect("write");
+
+        let after = fs::read(&p).unwrap();
+        assert!(after.ends_with(&original_audio), "audio untouched");
+        assert!(crate::library_db::extra_id3v2_span(&p).is_none(), "no extra tag left");
+        let r = read(&p);
+        let tag = r.primary_tag().or(r.first_tag()).unwrap();
+        assert_eq!(tag.title().as_deref(), Some("Edited"));
+        assert_eq!(tag.genre().as_deref(), Some("Rock"), "genre carried over");
+        assert_eq!(tag.album().as_deref(), Some("Album"), "album carried over");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn strip_option_keeps_a_rating_that_only_the_extra_tag_had() {
+        let _g = FLAG.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tmpdir("striprate");
+        // extra tag: a POPM frame (rating 196 ≈ 4 stars)
+        let mut body = b"a@b.c\0".to_vec(); body.push(196); body.extend_from_slice(&[0, 0, 0, 0]);
+        let mut extra = b"ID3".to_vec(); extra.extend_from_slice(&[4, 0, 0]); extra.extend_from_slice(&syncsafe(1000 - 10));
+        extra.extend_from_slice(b"POPM"); extra.extend_from_slice(&syncsafe(body.len())); extra.extend_from_slice(&[0, 0]); extra.extend_from_slice(&body);
+        extra.resize(1000, 0);
+        let p = file(&d, "r.mp3", &[id3v2(3, "TIT2", "T", 2048), extra], 40);
+        set_strip_extra_id3(true);
+        let mut t = read(&p);
+        t.primary_tag_mut().unwrap().set_title("T2".into());
+        let r = write_safely_rated(&p, &t, None);
+        set_strip_extra_id3(false);
+        r.expect("write");
+        assert!(crate::library_db::extra_id3v2_span(&p).is_none());
+        assert_eq!(read_rating_mpeg_for_test(&p), 4);
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -19,6 +19,7 @@ import type { Track } from "./types";
 // Window-geometry.ts.
 import { debounceForFlush, persistGeometry, resolveAndClampGeometry } from "./window-geometry";
 import { enableEdgeSnap } from "./window-snap";
+import { syncTagPrefs } from "./tag-prefs";
 import { readSkinLikes, toggleSkinLike, splitByLiked } from "./skin-likes";
 
 type ToastFn = (msg: string) => void;
@@ -473,6 +474,10 @@ app.innerHTML = `
             <div class="switch on" id="swSnapEdges" data-key="snapEdges"></div>
           </div>
           <div class="settings-row">
+            <div><div class="label">${t("settings.general.stripExtraId3.label")}</div><div class="desc">${t("settings.general.stripExtraId3.desc")}</div></div>
+            <div class="switch" id="swStripExtraId3" data-key="stripExtraId3"></div>
+          </div>
+          <div class="settings-row">
             <div><div class="label">${t("settings.general.tray.label")}</div><div class="desc">${t("settings.general.tray.desc")}</div></div>
             <div class="switch" id="swTray" data-key="tray"></div>
           </div>
@@ -917,6 +922,7 @@ if (urlPanel) {
       const pw = getCurrentWindow();
       persistGeometry(pw, "melo-geo-panel-" + urlPanel);
       void enableEdgeSnap().catch(() => {});
+      void syncTagPrefs().catch(() => {});
       pw.onCloseRequested(() => { busEmit("melo:panel-closed", urlPanel); });
       window.addEventListener("beforeunload", () => { busEmit("melo:panel-closed", urlPanel); });
     }).catch((err) => { console.warn("[melo] panel: native window wiring unavailable", err); });
@@ -1235,6 +1241,7 @@ if (isTauri && !urlPanel) {
     const debouncedSaveGeo = debounceForFlush(saveGeo, 300);
     mainWin.onMoved(debouncedSaveGeo);
     void enableEdgeSnap().catch(() => {});
+    void syncTagPrefs().catch(() => {});
     mainWin.onResized(async () => {
       try {
         const target = getTargetSize();

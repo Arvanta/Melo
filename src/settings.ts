@@ -33,6 +33,7 @@ export interface SettingDef {
 export const SETTINGS: SettingDef[] = [
   // --- General ---------------------------------------------------------
   { name: "tray",           storage: "melo-pref-tray",           type: "bool", def: false },
+  { name: "stripExtraId3", storage: "melo-pref-stripExtraId3", type: "bool", def: false },
   { name: "snapEdges",      storage: "melo-pref-snapEdges",      type: "bool", def: true },
   { name: "resume",         storage: "melo-pref-resume",         type: "bool", def: true },
   { name: "lyricsOnline",   storage: "melo-pref-lyricsOnline",   type: "bool", def: false },

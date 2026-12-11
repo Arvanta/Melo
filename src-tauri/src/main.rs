@@ -540,6 +540,11 @@ fn install_edge_snap(window: tauri::WebviewWindow) {
 
 /// The "Snap windows to screen edges" setting, shared by every window.
 #[tauri::command]
+fn set_strip_extra_id3(enabled: bool) {
+    tag_edit::set_strip_extra_id3(enabled);
+}
+
+#[tauri::command]
 fn set_edge_snap(enabled: bool) {
     edge_snap::set_enabled(enabled);
 }
@@ -1101,6 +1106,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             install_edge_snap,
             set_edge_snap,
+            set_strip_extra_id3,
             library_db::start_managed_library_scan,
             library_db::cancel_library_scan,
             library_db::list_library_roots,
