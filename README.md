@@ -20,7 +20,7 @@ Installer: `Melo_x64-setup.exe` · MSI package also included on the release page
 
 ## 🎨 Skins
 
-Melo's main window is fully re-skinnable. Every skin is a single HTML file you can drop into the skins folder.
+Melo's main window is fully re-skinnable. Every skin is a single HTML file you can drop into the skins folder. Melo ships with a large and growing collection of ready-made skins.
 
 <table>
   <tr>
@@ -57,6 +57,12 @@ Melo's main window is fully re-skinnable. Every skin is a single HTML file you c
 - Keyboard shortcuts: `Space`, `← →`, `↑ ↓`, `M`, `S`, `R`
 - Resumes your last track and position on launch
 
+### 🌈 Visualizer
+- A collection of audio visualizers: bars, scopes, particles, ribbons, scenes and more
+- Choose which ones are enabled; **Auto mode** moves on to the next one every so often with a soft cross-fade
+- **Liveliness** and **Sensitivity** sliders, a **Safe mode** (slower motion, no flashing) and a **Cover palette** that takes its colours from the album art
+- Optional finishing effects on top of any visualizer: Vignette, Film grain, Colour cycle, Symmetry and Chromatic aberration
+
 ### 📝 Lyrics
 - Synced `.lrc` files and embedded lyrics
 - Active line highlight, auto-scroll and click-to-seek
@@ -71,9 +77,12 @@ Melo's main window is fully re-skinnable. Every skin is a single HTML file you c
 <td width="50%" valign="top">
 
 ### 📚 Library
-- Albums, Artists, Album Artists and Genres
+- A **Home** page with recently played, recently added, top tracks and top artists, plus listening stats
+- Albums, Artists, Album Artists, Genres and Years
 - Album Sheets, Tiles, Details and Compact views
 - Automatic playlists: **Most Played**, **Recently Added**, **Recently Played**
+- **Smart playlists** built from rules on rating, genre, artist, album, year, play count and when a track was last played
+- Built-in **tag editor** for text tags, cover art and star ratings
 - Artist sidebar and search across artists, albums and tracks
 
 ### 🗂️ Playlists
@@ -84,6 +93,8 @@ Melo's main window is fully re-skinnable. Every skin is a single HTML file you c
 ### 🪟 Windows Integration
 - Library, Playlist, Equalizer, Lyrics and Settings open as separate windows
 - System tray menu with playback controls
+- Previous / Play-Pause / Next buttons on the taskbar preview
+- Windows snap to the edges of the screen as you drag them, and the player can be dragged from anywhere that is not a control
 
 </td>
 </tr>
