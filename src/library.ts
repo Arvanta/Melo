@@ -4397,16 +4397,17 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         sheet.tracks.push(track);
         sheet.seconds += Number.isFinite(track.duration) ? Math.max(0, track.duration) : 0;
       }
-      // Album order = the tags' disc and track numbers (the same order group play
-      // uses). Tracks without a track number follow the numbered ones; among
-      // themselves — and as a tie-break — natural filename order ("01 …", "02 …").
-      const fileName = (path: string) => (path || "").split(/[\\/]/).pop() || "";
-      const byFile = (a: Track, b: Track) => fileName(a.path).localeCompare(fileName(b.path), undefined, { numeric: true, sensitivity: "base" });
+      // Album order = the tags' disc and track numbers — EXACTLY the order the database
+      // uses for the Track list and group play (GROUP_PLAY_ORDER): tracks without a
+      // track number follow the numbered ones, and every tie (equal or missing numbers)
+      // is broken by TITLE, then id. One rule for the sheet, the list and the queue.
+      const byTitle = (a: Track, b: Track) =>
+        a.title.localeCompare(b.title, undefined, { sensitivity: "base" }) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
       for (const sheet of sheets) {
         sheet.tracks.sort((a, b) => {
           const na = a.trackNo || 0, nb = b.trackNo || 0;
           if (!na !== !nb) return na ? -1 : 1;
-          return (Math.max(a.discNo || 0, 1) - Math.max(b.discNo || 0, 1)) || (na - nb) || byFile(a, b);
+          return (Math.max(a.discNo || 0, 1) - Math.max(b.discNo || 0, 1)) || (na - nb) || byTitle(a, b);
         });
       }
       const artistScope = (libTab === "artists" || libTab === "album-artists") && !!selectedArtist && !librarySearch;

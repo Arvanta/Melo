@@ -136,3 +136,11 @@ test("claimErrorLog: first failure in a folder is logged, the rest of the burst 
   assert.equal(notes.length, 1);
   assert.match(notes[0], /16 more track\(s\)/);
 });
+
+test("album sheet ties are broken by title then id, like GROUP_PLAY_ORDER (no filename order)", () => {
+  const s = read("src/library.ts");
+  assert.match(s, /const byTitle = \(a: Track, b: Track\)/);
+  assert.match(s, /\(na - nb\) \|\| byTitle\(a, b\)/);
+  assert.ok(!/byFile|fileName\(/.test(s));
+  assert.match(read("src-tauri/src/library_db.rs"), /track_no,title COLLATE NOCASE,id"/);
+});
