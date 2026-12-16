@@ -332,6 +332,17 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
   function trackSearchField(): "artist" | "album" | "title" {
     return librarySearchField === "all" ? "title" : librarySearchField;
   }
+  // v1.5.1: inside an album / artist / genre drill-in the flat Track list runs in
+  // album order (album, then disc and track number — the same order Album Sheets
+  // and group play use). The root list and any search stay alphabetical. The row
+  // query and the play queue built from it MUST use the same value, or "Next"
+  // would not follow what is on screen.
+  function libraryTrackSort(): "album-order" | "title-asc" {
+    if (librarySearch) return "title-asc";
+    const scoped = !!(selectedAlbum || selectedGenre ||
+      ((libTab === "artists" || libTab === "album-artists" || libTab === "albums") && selectedArtist));
+    return scoped ? "album-order" : "title-asc";
+  }
   function sheetModeActive(): boolean {
     // The columned Details view is a list display: album sheets need the wide
     // two-line rows, so the "Album Sheets" layout is disabled there.
@@ -2137,7 +2148,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       albumArtist: libTab === "album-artists" || libTab === "albums" ? selectedArtist : null,
       album: selectedAlbum,
       genre: selectedGenre,
-      sort: "title-asc",
+      sort: libraryTrackSort(),
       limit,
       offset,
     });
@@ -2959,7 +2970,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         const args = { artist: null, albumArtist: track.albumArtist || null, album: track.album, genre: null };
         const count = await invoke<number>("replace_queue_from_group", args);
         if (count) {
-          const page = await invoke<Page<Track>>("library_tracks", { search: null, field: null, ...args, sort: "title-asc", limit: 5000, offset: 0 });
+          const page = await invoke<Page<Track>>("library_tracks", { search: null, field: null, ...args, sort: "album-order", limit: 5000, offset: 0 });
           const idx = page.items.findIndex(t => t.id === track.id);
           if (idx >= 0) { await playFromDbQueue(normalizeTrack(page.items[idx]), true, idx, startAt); return; }
         }
@@ -4174,7 +4185,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         try {
           // The WHOLE filtered+scoped source (the exact parameters fetchLibraryPage
           // Uses) goes into the queue server-side — not just the rendered page.
-          await invoke!("replace_queue_from_library", { search: librarySearch || null, field: trackSearchField(), artist: libTab === "artists" ? selectedArtist : null, albumArtist: libTab === "album-artists" || libTab === "albums" ? selectedArtist : null, album: selectedAlbum, genre: selectedGenre, sort: "title-asc" });
+          await invoke!("replace_queue_from_library", { search: librarySearch || null, field: trackSearchField(), artist: libTab === "artists" ? selectedArtist : null, albumArtist: libTab === "album-artists" || libTab === "albums" ? selectedArtist : null, album: selectedAlbum, genre: selectedGenre, sort: libraryTrackSort() });
         } catch (e) {
           // A queue-build failure must never cost playback — but must not silently
           // Substitute the RENDERED PAGE as the queue either: play only the
@@ -4367,7 +4378,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       });
       if (request !== libraryRequest) return;
       const items = page.items.map(normalizeTrack);
-      type Sheet = { name: string; albumArtist: string; year: number; cover?: string; artId: string; tracks: Track[]; seconds: number };
+      type Sheet = { name: string; albumArtist: string; year: number; cover?: string; artId: string; tracks: Track[]; seconds: number; noAlbum: boolean };
       const sheets: Sheet[] = [];
       const byKey = new Map<string, Sheet>();
       for (const track of items) {
@@ -4376,7 +4387,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         const key = `${albumArtist.toLowerCase()}\0${name.toLowerCase()}`;
         let sheet = byKey.get(key);
         if (!sheet) {
-          sheet = { name, albumArtist, year: 0, cover: undefined, artId: track.id, tracks: [], seconds: 0 };
+          sheet = { name, albumArtist, year: 0, cover: undefined, artId: track.id, tracks: [], seconds: 0, noAlbum: !track.album };
           byKey.set(key, sheet);
           sheets.push(sheet);
         }
@@ -4391,6 +4402,12 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       const fileName = (path: string) => (path || "").split(/[\\/]/).pop() || "";
       const byFile = (a: Track, b: Track) => fileName(a.path).localeCompare(fileName(b.path), undefined, { numeric: true, sensitivity: "base" });
       for (const sheet of sheets) {
+        // v1.5.1: the "Unknown Album" sheet is not an album. Its tracks keep no tag
+        // numbers (single releases all carry "1") — alphabetical, numbered by row.
+        if (sheet.noAlbum) {
+          sheet.tracks.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }) || byFile(a, b));
+          continue;
+        }
         sheet.tracks.sort((a, b) => {
           const na = a.trackNo || 0, nb = b.trackNo || 0;
           if (!na !== !nb) return na ? -1 : 1;
@@ -4410,8 +4427,9 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
           : `<div class="lib-sheet-cover" data-artwork-id="${esc(sheet.artId)}">💿</div>`;
         // The number beside a row is the tag's track number (disc-track on a multi-disc
         // album); the row's position only stands in for an untagged track.
-        const sheetMultiDisc = new Set(sheet.tracks.filter(t => t.trackNo).map(t => Math.max(t.discNo || 0, 1))).size > 1;
+        const sheetMultiDisc = !sheet.noAlbum && new Set(sheet.tracks.filter(t => t.trackNo).map(t => Math.max(t.discNo || 0, 1))).size > 1;
         const sheetNumber = (sh: Sheet, t: Track, i: number) => {
+          if (sh.noAlbum) return String(i + 1).padStart(2, "0");
           const n = String(t.trackNo || i + 1).padStart(2, "0");
           return sheetMultiDisc && t.trackNo ? `${Math.max(t.discNo || 0, 1)}-${n}` : n;
         };

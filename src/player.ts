@@ -392,6 +392,63 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
     } catch {}
   }
 
+  // v1.5.1 diagnostics for the rare "the next track plays silently until I
+  // pause and play" report. NO behaviour change: only melo-perf.log lines.
+  //  - "audio start":   one line per track start (state of the context, gains, element)
+  //  - "audio SUSPECT": written ~1.5 s after the start when something looks wrong
+  //                     (suspended context, a gain/volume near 0, a flat analyser
+  //                     signal while the element is advancing, or no `playing` event)
+  let silentWatchToken = 0;
+  function audioSnapshot(el: HTMLAudioElement): { text: string; suspect: string[] } {
+    const suspect: string[] = [];
+    try {
+      const g = getAudioGraph(primaryAudio);
+      const deck = g.getDeck(el);
+      const deckGain = deck ? deck.gain.gain.value : -1;
+      const master = g.gain.gain.value;
+      let peak = -1;
+      try {
+        const buf = new Uint8Array(g.analyser.fftSize);
+        g.analyser.getByteTimeDomainData(buf);
+        peak = 0;
+        for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
+      } catch {}
+      const target = computeTargetVolume();
+      if (g.ctx.state !== "running") suspect.push(`ctx=${g.ctx.state}`);
+      if (deck && deckGain < 0.05) suspect.push(`deckGain=${deckGain.toFixed(3)}`);
+      if (master < 0.05) suspect.push(`master=${master.toFixed(3)}`);
+      if (target > 0.02 && el.volume < 0.02 && !el.muted) suspect.push(`elVolume=${el.volume.toFixed(3)} target=${target.toFixed(3)}`);
+      if (!el.paused && peak === 0) suspect.push("analyser-flat");
+      const text = `ctx=${g.ctx.state} t=${g.ctx.currentTime.toFixed(2)} deckGain=${deckGain.toFixed(2)} master=${master.toFixed(2)} ` +
+        `vol=${el.volume.toFixed(2)} target=${target.toFixed(2)} muted=${el.muted ? 1 : 0} paused=${el.paused ? 1 : 0} ` +
+        `ready=${el.readyState} net=${el.networkState} pos=${(el.currentTime || 0).toFixed(2)} peak=${peak} ` +
+        `fade=${fadeRAF !== null ? 1 : 0} wasFaded=${wasFadedPause ? 1 : 0} cf=${crossfadeActive ? 1 : 0} ` +
+        `deck=${el === primaryAudio ? "A" : "B"}`;
+      return { text, suspect };
+    } catch (e) {
+      return { text: "snapshot-failed " + String(e).slice(0, 80), suspect };
+    }
+  }
+  function watchSilentStart(el: HTMLAudioElement, idx: number) {
+    const token = ++silentWatchToken;
+    let started = false;
+    const onPlaying = () => {
+      if (token !== silentWatchToken) return;
+      started = true;
+      perfNote(`audio start idx=${idx} ${audioSnapshot(el).text}`);
+      window.setTimeout(() => {
+        if (token !== silentWatchToken || el !== audio || el.paused) return;
+        const after = audioSnapshot(el);
+        if (after.suspect.length) perfNote(`audio SUSPECT idx=${idx} [${after.suspect.join(", ")}] ${after.text}`);
+      }, 1500);
+    };
+    el.addEventListener("playing", onPlaying, { once: true });
+    window.setTimeout(() => {
+      if (token !== silentWatchToken || started || el !== audio || el.paused) return;
+      perfNote(`audio SUSPECT idx=${idx} [no-playing-event-after-4s] ${audioSnapshot(el).text}`);
+    }, 4000);
+  }
+
   function cancelCrossfade() {
     clearGapless();
     if (cfTimer) {
@@ -725,6 +782,7 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
     resetDeckGain(audio, 1);
     audio.src = await resolveSrc(t.path);
     audio.load();
+    if (autoplay) watchSilentStart(audio, idx);
     if (seekTo && seekTo > 0) {
       const onMeta = () => {
         audio.removeEventListener("loadedmetadata", onMeta);

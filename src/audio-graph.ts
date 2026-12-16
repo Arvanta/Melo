@@ -9,6 +9,8 @@
 //                                  +-> [10 EQ peaking filters] -> masterGain -> analyser -> destination
 // source(deck B) -> deckGain(B) -/
 
+import { perfNote } from "./perf-log";
+
 export const frequencies = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
 export interface Deck {
@@ -36,6 +38,13 @@ function ensureContext() {
   if (ctx) return;
   const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
   ctx = new AudioContextClass();
+  // v1.5.1 diagnostics (rare "next track is silent" report): every AudioContext
+  // state change is written to melo-perf.log, so a suspended/interrupted context
+  // shows up next to the track-start lines written by player.ts.
+  try {
+    ctx!.addEventListener("statechange", () => perfNote(`audio ctx state=${ctx?.state}`));
+    perfNote(`audio ctx created state=${ctx!.state} rate=${ctx!.sampleRate}`);
+  } catch {}
 
   eqFilterNodes = frequencies.map((freq) => {
     const f = ctx!.createBiquadFilter();

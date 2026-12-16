@@ -8,7 +8,7 @@ import { setupTagEditor, TAGEDIT_IDS_KEY } from "./tag-editor";
 import { setupRating } from "./rating-ui";
 import { setupSkinLyricLine } from "./lyric-line";
 import { setupWaveformSeek } from "./waveform";
-import { setupSkinEngine, resetSkin, resolveSkinId, applySkinChoice, listInstalledSkins, openSkinsFolderOnDisk, findHook, readSkinGeometry, getSkinCapabilities, clearSkinCapabilityCache, type SkinCapabilities } from "./skin";
+import { setupSkinEngine, bootSkinSettled, resetSkin, resolveSkinId, applySkinChoice, listInstalledSkins, openSkinsFolderOnDisk, findHook, readSkinGeometry, getSkinCapabilities, clearSkinCapabilityCache, type SkinCapabilities } from "./skin";
 import { withCover } from "./cover";
 import { busEmit, busOn, isTauri, setPositionConsumer } from "./bus";
 import { t, initLocale, setLocale, AVAILABLE_LOCALES, getLocaleCode } from "./i18n";
@@ -1225,6 +1225,18 @@ if (isTauri && !urlPanel) {
         }, 2500);
       }
     } catch {}
+
+    // v1.5.1: the window is created hidden (tauri.conf.json `visible: false`).
+    // Show it only now: position and size are applied above, and the saved skin
+    // is in place — no centred flash, no jump, no moment of the default skin.
+    // A timeout guarantees the window can never stay hidden (the Rust side has
+    // its own, later, fallback as well).
+    try {
+      await Promise.race([bootSkinSettled, new Promise<void>(r => window.setTimeout(r, 2500))]);
+      await new Promise<void>(r => window.setTimeout(r, 60)); // let the skin's layout settle (rAF is paused while hidden)
+    } catch {}
+    try { await mainWin.show(); } catch {}
+    try { const { invoke } = await import("@tauri-apps/api/core"); await invoke("mark_boot_shown"); } catch {}
 
     const saveGeo = async () => {
       try {

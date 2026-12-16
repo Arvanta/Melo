@@ -1143,6 +1143,17 @@ fn write_tags(path: String, tags: TagWriteRequest) -> Result<(), String> {
 
     Ok(())
 }
+/// v1.5.1: the main window is created hidden (`visible: false`) and the frontend
+/// shows it once position, size and skin are applied. It reports back here; if it
+/// never does (a frontend that failed to start), a fallback thread shows the window
+/// anyway so the app can never stay invisible.
+static BOOT_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn mark_boot_shown() {
+    BOOT_SHOWN.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 fn main() {
     // Cold-start guard: later processes of an Explorer multi-select wait here
     // until the primary's single-instance window exists, so none of them can
@@ -1183,6 +1194,7 @@ fn main() {
             set_strip_extra_id3,
             install_thumb_bar,
             set_thumb_bar_playing,
+            mark_boot_shown,
             library_db::start_managed_library_scan,
             library_db::cancel_library_scan,
             library_db::list_library_roots,
@@ -1282,6 +1294,18 @@ fn main() {
             // before setup), and before any page script can poll. The parsed
             // tracks are discarded - the boot polls surface the buffered paths.
             let _ = parse_args_and_push(&std::env::args().collect::<Vec<_>>());
+
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(8));
+                    if !BOOT_SHOWN.load(std::sync::atomic::Ordering::SeqCst) {
+                        if let Some(w) = handle.get_webview_window("main") {
+                            let _ = w.show();
+                        }
+                    }
+                });
+            }
 
             let library_state = library_db::LibraryState::new(app.handle())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;

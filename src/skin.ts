@@ -379,12 +379,21 @@ export async function openSkinsFolderOnDisk(toast?: (m: string) => void) {
   }
 }
 
+// v1.5.1: the main window is created hidden and shown by main.ts only when the
+// saved geometry AND the saved skin are in place (otherwise the user saw the
+// window centred, then jumping, and the default skin for a moment). This
+// promise settles when the boot skin has been applied (or failed over to the
+// default), or at once when there is nothing to wait for.
+let resolveBootSkin: () => void = () => {};
+export const bootSkinSettled: Promise<void> = new Promise<void>(r => { resolveBootSkin = r; });
+
 export function setupSkinEngine(toast: (m: string) => void) {
   const skinUpload = document.getElementById("skinUpload") as HTMLInputElement;
 
   let savedSkinId = localStorage.getItem("melo-active-skin-id") || "default";
   const theme = (localStorage.getItem("melo-theme") as "light" | "dark") || "dark";
 
+  if (!savedSkinId || savedSkinId === "default") resolveBootSkin();
   if (savedSkinId && savedSkinId !== "default") {
     setTimeout(() => {
       // Boot re-application RE-ENFORCES the skin's window constraints with
@@ -394,10 +403,10 @@ export function setupSkinEngine(toast: (m: string) => void) {
       // it ~150ms after startup AND persist that wrong size (round 74). A skin
       // that can no longer be loaded still falls back to Default without an
       // error.
-      applySkinChoice(savedSkinId, theme, undefined, false, "constraints").catch?.(() => {
-        resetSkin(undefined, false);
-      });
-    }, 150);
+      applySkinChoice(savedSkinId, theme, undefined, false, "constraints")
+        .catch?.(() => { resetSkin(undefined, false); })
+        .finally?.(() => resolveBootSkin());
+    }, 0);
   }
 
   busOn("melo:theme", (t: any) => {
