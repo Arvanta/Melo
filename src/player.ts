@@ -1252,14 +1252,39 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
   // Round 130: the toast is generic ("file may be missing or moved"); this records the real
   // reason in melo-perf.log: MediaError code (1 aborted, 2 network/read, 3 decode, 4 source
   // not supported/not found), the browser's message, and what the backend finds on disk.
+  // v1.5.1: a missing folder used to write 2 lines (error + probe) for EVERY queued
+  // track while the player skipped through them. The first failure in a folder is
+  // logged in full; the rest within 30 s are only counted, and one summary line
+  // is written when the window closes.
+  const ERROR_BURST_MS = 30000;
+  const errorBursts = new Map<string, { t0: number; suppressed: number }>();
+  function errorBurstDir(path: string): string {
+    const i = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
+    return i > 0 ? path.slice(0, i) : path;
+  }
+  /** true = write this failure in full; false = it is part of a burst already being counted. */
+  function claimErrorLog(path: string): boolean {
+    const dir = errorBurstDir(path);
+    const now = Date.now();
+    const b = errorBursts.get(dir);
+    if (b && now - b.t0 < ERROR_BURST_MS) { b.suppressed++; return false; }
+    const nb = { t0: now, suppressed: 0 };
+    errorBursts.set(dir, nb);
+    window.setTimeout(() => {
+      if (errorBursts.get(dir) === nb) errorBursts.delete(dir);
+      if (nb.suppressed > 0) perfNote(`playback error: ${nb.suppressed} more track(s) failed in the same folder within ${ERROR_BURST_MS / 1000} s (not logged one by one): ${dir.slice(0, 200)}`);
+    }, ERROR_BURST_MS + 100);
+    return true;
+  }
   function logPlaybackError(el: HTMLAudioElement, where: string) {
     try {
       const e = el.error;
       const t: any = queue[currentIndex];
       let src = "";
       try { src = decodeURIComponent(el.currentSrc || el.src || ""); } catch { src = el.currentSrc || el.src || ""; }
-      perfNote(`playback error (${where}) code=${e?.code ?? "?"} message="${e?.message ?? ""}" networkState=${el.networkState} readyState=${el.readyState} index=${currentIndex}/${queue.length} src=${src.slice(0, 220)}`);
       const path = t?.path || t?.id;
+      if (path && !claimErrorLog(String(path))) return;
+      perfNote(`playback error (${where}) code=${e?.code ?? "?"} message="${e?.message ?? ""}" networkState=${el.networkState} readyState=${el.readyState} index=${currentIndex}/${queue.length} src=${src.slice(0, 220)}`);
       if (path) void perfProbeFile(String(path));
     } catch { /* diagnostics must never break playback */ }
   }

@@ -4037,7 +4037,8 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         if (items.length < PAGE) break;
       }
       artistSidebarCache = { kind, rows };
-      perfNote(`side panel data ${kind}: ${rows.length} rows fetched in ${Math.round(performance.now() - sideT0)} ms`);
+      // v1.5.1: only slow loads are written (was: every open of the panel)
+      if (performance.now() - sideT0 >= 250) perfNote(`side panel data ${kind}: ${rows.length} rows fetched in ${Math.round(performance.now() - sideT0)} ms`);
     } catch {
       artistSidebarCache = { kind, rows: [] };
     } finally {
@@ -4047,7 +4048,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
     if (gen !== artistSidebarGen) { artistSidebarCache = null; void renderArtistSidebarData(); return; }
     const paintT0 = performance.now();
     paintArtistSidebar();
-    perfNote(`side panel paint ${kind}: ${Math.round(performance.now() - paintT0)} ms (${Math.round(performance.now() - sideT0)} ms since load started)`);
+    if (performance.now() - sideT0 >= 250) perfNote(`side panel paint ${kind}: ${Math.round(performance.now() - paintT0)} ms (${Math.round(performance.now() - sideT0)} ms since load started)`);
   }
   // A–Z jump rail (built once) + quick-find wiring.
   (() => {

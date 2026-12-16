@@ -106,3 +106,31 @@ test("log noise trimmed: no lock-wait / dynamic-theme / per-track audio start li
   assert.ok(!/perfNote\(`audio start/.test(pl));
   assert.match(pl, /audio SUSPECT/);
 });
+
+test("side panel logs only when slow; playback-error bursts are summarised per folder", () => {
+  const l = read("src/library.ts");
+  assert.match(l, /if \(performance\.now\(\) - sideT0 >= 250\) perfNote\(`side panel data/);
+  assert.match(l, /if \(performance\.now\(\) - sideT0 >= 250\) perfNote\(`side panel paint/);
+  const p = read("src/player.ts");
+  assert.match(p, /function claimErrorLog/);
+  assert.match(p, /if \(path && !claimErrorLog\(String\(path\)\)\) return;/);
+  assert.match(p, /more track\(s\) failed in the same folder/);
+});
+
+test("claimErrorLog: first failure in a folder is logged, the rest of the burst only counted, one summary", async () => {
+  const { transformSync } = await import("esbuild");
+  const p = read("src/player.ts");
+  const body = p.slice(p.indexOf("const ERROR_BURST_MS"), p.indexOf("function logPlaybackError"));
+  const js = transformSync(body, { loader: "ts" }).code;
+  const notes = []; const timers = [];
+  const win = { setTimeout: (f) => { timers.push(f); return 1; } };
+  const run = new Function("window", "perfNote", js + "\nreturn claimErrorLog;");
+  const claim = run(win, (l) => notes.push(l));
+  const A = "E:\\Music\\Album", B = "E:\\Music\\Other";
+  assert.equal(claim(A + "\\01.mp3"), true);
+  for (let i = 2; i <= 17; i++) assert.equal(claim(A + "\\" + i + ".mp3"), false);
+  assert.equal(claim(B + "\\x.mp3"), true, "another folder is independent");
+  timers[0]();
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /16 more track\(s\)/);
+});
