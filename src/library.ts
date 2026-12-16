@@ -4379,7 +4379,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       });
       if (request !== libraryRequest) return;
       const items = page.items.map(normalizeTrack);
-      type Sheet = { name: string; albumArtist: string; year: number; cover?: string; artId: string; tracks: Track[]; seconds: number; noAlbum: boolean };
+      type Sheet = { name: string; albumArtist: string; year: number; cover?: string; artId: string; tracks: Track[]; seconds: number };
       const sheets: Sheet[] = [];
       const byKey = new Map<string, Sheet>();
       for (const track of items) {
@@ -4388,7 +4388,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         const key = `${albumArtist.toLowerCase()}\0${name.toLowerCase()}`;
         let sheet = byKey.get(key);
         if (!sheet) {
-          sheet = { name, albumArtist, year: 0, cover: undefined, artId: track.id, tracks: [], seconds: 0, noAlbum: !track.album };
+          sheet = { name, albumArtist, year: 0, cover: undefined, artId: track.id, tracks: [], seconds: 0 };
           byKey.set(key, sheet);
           sheets.push(sheet);
         }
@@ -4403,12 +4403,6 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       const fileName = (path: string) => (path || "").split(/[\\/]/).pop() || "";
       const byFile = (a: Track, b: Track) => fileName(a.path).localeCompare(fileName(b.path), undefined, { numeric: true, sensitivity: "base" });
       for (const sheet of sheets) {
-        // v1.5.1: the "Unknown Album" sheet is not an album. Its tracks keep no tag
-        // numbers (single releases all carry "1") — alphabetical, numbered by row.
-        if (sheet.noAlbum) {
-          sheet.tracks.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }) || byFile(a, b));
-          continue;
-        }
         sheet.tracks.sort((a, b) => {
           const na = a.trackNo || 0, nb = b.trackNo || 0;
           if (!na !== !nb) return na ? -1 : 1;
@@ -4426,14 +4420,23 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         const coverEl = cover
           ? `<div class="lib-sheet-cover" style="background-image:url('${esc(cover)}')" data-artwork-id="${esc(sheet.artId)}"></div>`
           : `<div class="lib-sheet-cover" data-artwork-id="${esc(sheet.artId)}">💿</div>`;
-        // The number beside a row is the tag's track number (disc-track on a multi-disc
-        // album); the row's position only stands in for an untagged track.
-        const sheetMultiDisc = !sheet.noAlbum && new Set(sheet.tracks.filter(t => t.trackNo).map(t => Math.max(t.discNo || 0, 1))).size > 1;
-        const sheetNumber = (sh: Sheet, t: Track, i: number) => {
-          if (sh.noAlbum) return String(i + 1).padStart(2, "0");
-          const n = String(t.trackNo || i + 1).padStart(2, "0");
-          return sheetMultiDisc && t.trackNo ? `${Math.max(t.discNo || 0, 1)}-${n}` : n;
-        };
+        // v1.5.1: the number beside a row is its POSITION (01, 02, 03 …), like the Track
+        // list — the tags' track numbers are only used for the ORDER (they are often
+        // duplicated or missing: three "01"s, gaps). On a multi-disc album the position
+        // restarts on every disc and is written disc-position ("2-03").
+        const sheetMultiDisc = new Set(sheet.tracks.filter(t => t.trackNo).map(t => Math.max(t.discNo || 0, 1))).size > 1;
+        const sheetNums = new Map<Track, string>();
+        {
+          const perDisc = new Map<number, number>();
+          sheet.tracks.forEach((t, i) => {
+            if (!sheetMultiDisc) { sheetNums.set(t, String(i + 1).padStart(2, "0")); return; }
+            const d = Math.max(t.discNo || 0, 1);
+            const n = (perDisc.get(d) || 0) + 1;
+            perDisc.set(d, n);
+            sheetNums.set(t, `${d}-${String(n).padStart(2, "0")}`);
+          });
+        }
+        const sheetNumber = (_sh: Sheet, t: Track, _i: number) => sheetNums.get(t) || "";
         const rows = sheet.tracks.map((track, ti) => {
           const row = `<div class="lib-sheet-row" data-track-id="${esc(track.id)}" data-abs-index="${abs}" data-sheet-index="${si}" data-track-index="${ti}" title="${esc(track.title)} — ${esc(track.artist)}">
             <span class="ls-num"${sheetMultiDisc ? ' style="flex-basis:34px"' : ""}>${sheetNumber(sheet, track, ti)}</span>

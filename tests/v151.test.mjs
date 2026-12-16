@@ -33,11 +33,13 @@ test("playHomeLastTrack looks the index up in the order the group queue was buil
   assert.ok(!/title-asc/.test(body));
 });
 
-test("album sheets: the Unknown Album sheet is numbered by row, not by tag", () => {
+test("album sheets: numbered by position (per disc on multi-disc), ordered by the tags", () => {
   const s = read("src/library.ts");
-  assert.match(s, /noAlbum: !track\.album/);
-  assert.match(s, /if \(sh\.noAlbum\) return String\(i \+ 1\)/);
-  assert.match(s, /const sheetMultiDisc = !sheet\.noAlbum &&/);
+  assert.ok(!/if \(sheet\.noAlbum\) \{\s*sheet\.tracks\.sort/.test(s), "Unknown Album sorts like any album");
+  assert.match(s, /const sheetNums = new Map<Track, string>\(\)/);
+  assert.match(s, /String\(i \+ 1\)\.padStart\(2, "0"\)/);
+  assert.match(s, /\$\{d\}-\$\{String\(n\)\.padStart\(2, "0"\)\}/);
+  assert.ok(!/t\.trackNo \|\| i \+ 1/.test(s), "tag number no longer shown");
 });
 
 test("startup: window hidden in config, shown by the frontend after geometry + skin, Rust fallback", () => {
