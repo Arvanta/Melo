@@ -144,3 +144,10 @@ test("album sheet ties are broken by title then id, like GROUP_PLAY_ORDER (no fi
   assert.ok(!/byFile|fileName\(/.test(s));
   assert.match(read("src-tauri/src/library_db.rs"), /track_no,title COLLATE NOCASE,id"/);
 });
+
+test("artist drill-in (discography view) fetches in album order", () => {
+  const s = read("src/library.ts");
+  const fn = s.slice(s.indexOf("async function renderArtistDiscography"), s.indexOf("const albums: { name: string"));
+  assert.match(fn, /sort: "album-order"/);
+  assert.ok(!/sort: "album-asc"/.test(fn));
+});

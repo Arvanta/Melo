@@ -736,7 +736,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       try {
         const page = await invoke<Page<Track>>("library_tracks", {
           search: null, field: null, artist: group.artist, albumArtist: group.albumArtist || null,
-          album: group.album || null, genre: null, sort: "title-asc", limit: 5000, offset: 0,
+          album: group.album || null, genre: null, sort: "album-order", limit: 5000, offset: 0,
         });
         if (page.total > page.items.length) toast(`Editing the first ${page.items.length} of ${page.total} tracks`);
         openTagEditor(page.items.map(t => t.id));
@@ -4235,7 +4235,8 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
         albumArtist: libTab === "album-artists" ? selectedArtist : null,
         album: null,
         genre: null,
-        sort: "album-asc",
+        // v1.5.1: album order (disc, track no, title), like Album Sheets — was album-asc (title only)
+        sort: "album-order",
         limit: 5000,
         offset: 0,
       });
