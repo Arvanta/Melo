@@ -417,8 +417,8 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
       if (g.ctx.state !== "running") suspect.push(`ctx=${g.ctx.state}`);
       if (deck && deckGain < 0.05) suspect.push(`deckGain=${deckGain.toFixed(3)}`);
       if (master < 0.05) suspect.push(`master=${master.toFixed(3)}`);
-      if (target > 0.02 && el.volume < 0.02 && !el.muted) suspect.push(`elVolume=${el.volume.toFixed(3)} target=${target.toFixed(3)}`);
-      if (!el.paused && peak === 0) suspect.push("analyser-flat");
+      if (target > 0.02 && el.volume < 0.02 && !el.muted && !el.paused) suspect.push(`elVolume=${el.volume.toFixed(3)} target=${target.toFixed(3)}`);
+      // (a flat analyser 1.5 s in is usually just a quiet intro: peak= stays in the line, but is not a suspect)
       const text = `ctx=${g.ctx.state} t=${g.ctx.currentTime.toFixed(2)} deckGain=${deckGain.toFixed(2)} master=${master.toFixed(2)} ` +
         `vol=${el.volume.toFixed(2)} target=${target.toFixed(2)} muted=${el.muted ? 1 : 0} paused=${el.paused ? 1 : 0} ` +
         `ready=${el.readyState} net=${el.networkState} pos=${(el.currentTime || 0).toFixed(2)} peak=${peak} ` +
@@ -865,17 +865,39 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
   let fadeRAF: number | null = null;
   let wasFadedPause = false;
   const FADE_MS = 500; // 0.5s fade-out on pause / fade-in on resume
+  // v1.5.1 fix ("the next track plays silently until I pause and play"): the old
+  // step() compared the rAF frame timestamp with a performance.now() taken a moment
+  // later. When the frame started BEFORE t0 the progress was slightly negative, so a
+  // fade-in from 0 set a volume of e.g. -0.0006 — HTMLMediaElement.volume throws on
+  // that, the loop died, and the volume stayed at 0 for the rest of the track.
+  // Now: the clock is read inside the step, progress and volume are clamped, a throw
+  // can never stop the fade, and a timer finishes it even if no frame is delivered.
+  let fadeToken = 0;
   function fadeVolumeTo(target: number, ms: number, onDone?: () => void) {
     if (fadeRAF) cancelAnimationFrame(fadeRAF);
-    const start = audio.volume;
+    const token = ++fadeToken;
+    const el = audio;
+    const start = el.volume;
     const t0 = performance.now();
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / ms);
-      audio.volume = start + (target - start) * p;
-      if (p < 1) { fadeRAF = requestAnimationFrame(step); }
-      else { fadeRAF = null; onDone?.(); }
+    const setVol = (v: number) => { try { el.volume = Math.min(1, Math.max(0, v)); } catch {} };
+    let finished = false;
+    const finish = () => {
+      if (finished || token !== fadeToken) return;
+      finished = true;
+      fadeRAF = null;
+      setVol(target);
+      try { onDone?.(); } catch {}
+    };
+    const step = () => {
+      if (finished || token !== fadeToken) return;
+      const p = Math.min(1, Math.max(0, (performance.now() - t0) / ms));
+      if (p >= 1) { finish(); return; }
+      setVol(start + (target - start) * p);
+      fadeRAF = requestAnimationFrame(step);
     };
     fadeRAF = requestAnimationFrame(step);
+    // rAF is paused for a minimized / hidden window: finish the fade anyway.
+    window.setTimeout(finish, ms + 250);
   }
 
   async function play() {

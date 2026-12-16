@@ -68,3 +68,30 @@ test("silent-start diagnostics only log (no behaviour change)", () => {
   const a = read("src/audio-graph.ts");
   assert.match(a, /statechange/);
 });
+
+test("fade: clamped progress and volume, clock read in the step, timer fallback", () => {
+  const p = read("src/player.ts");
+  const fn = p.slice(p.indexOf("function fadeVolumeTo"), p.indexOf("async function play()"));
+  assert.match(fn, /Math\.max\(0, \(performance\.now\(\) - t0\) \/ ms\)/);
+  assert.match(fn, /Math\.min\(1, Math\.max\(0, v\)\)/);
+  assert.match(fn, /setTimeout\(finish, ms \+ 250\)/);
+  assert.ok(!/step = \(now: number\)/.test(fn), "no rAF timestamp comparison any more");
+  assert.ok(!/suspect\.push\("analyser-flat"\)/.test(p));
+});
+
+test("fade behaves: a fade-in from 0 never sets a negative volume and always reaches the target", async () => {
+  const { transformSync } = await import("esbuild");
+  const p = read("src/player.ts");
+  const body = p.slice(p.indexOf("let fadeToken = 0;"), p.indexOf("async function play()"));
+  const js = transformSync("let fadeRAF = null;\n" + body, { loader: "ts" }).code;
+  const frames = [];
+  const el = { _v: 0, get volume() { return this._v; }, set volume(x) { if (x < 0 || x > 1) throw new Error("IndexSizeError"); this._v = x; } };
+  let now = 1000;
+  const run = new Function("audio", "performance", "requestAnimationFrame", "cancelAnimationFrame", "window", js + "\nreturn fadeVolumeTo;");
+  const fade = run(el, { now: () => now }, (cb) => { frames.push(cb); return frames.length; }, () => {}, { setTimeout: () => 0 });
+  let done = false;
+  fade(0.3, 500, () => { done = true; });
+  for (let i = 0; i < 80 && frames.length; i++) { now += 16; frames.shift()(now - 5000); } // a frame timestamp far BEFORE t0 must not matter
+  assert.ok(done, "fade finished");
+  assert.equal(el.volume, 0.3);
+});
