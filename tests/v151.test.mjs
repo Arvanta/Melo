@@ -95,3 +95,14 @@ test("fade behaves: a fade-in from 0 never sets a negative volume and always rea
   assert.ok(done, "fade finished");
   assert.equal(el.volume, 0.3);
 });
+
+test("log noise trimmed: no lock-wait / dynamic-theme / per-track audio start lines, 250 ms thresholds", () => {
+  const rs = read("src-tauri/src/library_db.rs");
+  assert.ok(!/note_if_slow\([^\n]*waited for the database lock/.test(rs));
+  assert.match(rs, /pub const SLOW_MS: u128 = 250;/);
+  assert.ok(!/perfNote\(/.test(read("src/cover.ts")));
+  assert.match(read("src/library.ts"), /if \(ms >= 250\) perfNote\(`ipc /);
+  const pl = read("src/player.ts");
+  assert.ok(!/perfNote\(`audio start/.test(pl));
+  assert.match(pl, /audio SUSPECT/);
+});

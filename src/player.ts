@@ -394,7 +394,7 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
 
   // v1.5.1 diagnostics for the rare "the next track plays silently until I
   // pause and play" report. NO behaviour change: only melo-perf.log lines.
-  //  - "audio start":   one line per track start (state of the context, gains, element)
+  //  (v1.5.1: the per-track "audio start" line was dropped — it was noise once the cause was fixed)
   //  - "audio SUSPECT": written ~1.5 s after the start when something looks wrong
   //                     (suspended context, a gain/volume near 0, a flat analyser
   //                     signal while the element is advancing, or no `playing` event)
@@ -435,7 +435,6 @@ export function setupPlayer(primaryAudio: HTMLAudioElement, toast: (m: string) =
     const onPlaying = () => {
       if (token !== silentWatchToken) return;
       started = true;
-      perfNote(`audio start idx=${idx} ${audioSnapshot(el).text}`);
       window.setTimeout(() => {
         if (token !== silentWatchToken || el !== audio || el.paused) return;
         const after = audioSnapshot(el);

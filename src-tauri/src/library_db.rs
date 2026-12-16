@@ -336,16 +336,13 @@ pub(crate) fn natural_file_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// Locks the shared persistent connection. The guard must never be held
 /// across `.await`.
-#[track_caller]
 fn locked_db(state: &LibraryState) -> Result<MutexGuard<'_, Connection>, String> {
-    let caller = std::panic::Location::caller();
-    let started = std::time::Instant::now();
-    let guard = state
+    // v1.5.1: the "waited for the database lock" log line was removed (it made up
+    // ~30 % of melo-perf.log: every list_playlists briefly holds the lock).
+    state
         .conn
         .lock()
-        .map_err(|_| "Library database is unavailable".to_string());
-    perf::note_if_slow(&state.db_path, started, &format!("waited for the database lock at line {}", caller.line()));
-    guard
+        .map_err(|_| "Library database is unavailable".to_string())
 }
 
 /// Round 128: timing log (`melo-perf.log` next to the database). Only slow
@@ -357,7 +354,9 @@ mod perf {
     use std::sync::OnceLock;
     use std::time::Instant;
 
-    pub const SLOW_MS: u128 = 20;
+    // v1.5.1: was 20 ms, which logged every routine call (list_playlists ~25 ms, ...).
+    // Only genuinely slow work is written now.
+    pub const SLOW_MS: u128 = 250;
     const MAX_BYTES: u64 = 400 * 1024;
     static LOG: OnceLock<PathBuf> = OnceLock::new();
 

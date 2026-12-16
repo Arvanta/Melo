@@ -2734,7 +2734,7 @@ test("round 137: cover shown after skin reset; dynamic theme follows the full ar
   assert.equal((player.match(/applyDynamicAmbientTheme\(themeCoverSrc\(t\)\)/g) || []).length, 1, "track change uses the helper");
   const cover = readSrc("src/cover.ts");
   assert.match(cover, /img\.onerror = \(\) => \{ dominantColorCache\.delete\(coverSrc\); resolve\(null\); \};/, "failed reads are not cached");
-  assert.match(cover, /perfNote\(`dynamic theme:/, "tint outcome logged to melo-perf.log");
+  assert.ok(!/perfNote\(/.test(cover), "v1.5.1: the dynamic-theme log lines were removed");
   assert.match(readSrc("skins/Mochi.html"), /margin: 0 0 3px 22px;/, "Mochi updated");
 });
 

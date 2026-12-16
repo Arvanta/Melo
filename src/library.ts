@@ -2002,7 +2002,7 @@ export function setupLibrary(_audio: HTMLAudioElement, toast: (message: string) 
       const t = performance.now();
       return rawInvoke(cmd, args).finally(() => {
         const ms = performance.now() - t;
-        if (ms >= 40) perfNote(`ipc ${cmd} ${Math.round(ms)} ms ${perfArgs(args)}`);
+        if (ms >= 250) perfNote(`ipc ${cmd} ${Math.round(ms)} ms ${perfArgs(args)}`);
       });
     }) as typeof invoke;
     startPerfWatch(rawInvoke);

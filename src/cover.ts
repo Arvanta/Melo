@@ -1,4 +1,3 @@
-import { perfNote } from "./perf-log";
 import { extractPalette, fillPalette, rgbCss, PALETTE_SIZE, type RGB } from "./viz-palette";
 let nodePolyfilled = false;
 async function polyfillNode() {
@@ -202,7 +201,6 @@ export async function applyDynamicAmbientTheme(coverSrc: string | null) {
   const doc = document.documentElement;
 
   if (!enabled || !coverSrc) {
-    if (enabled) perfNote("dynamic theme: no artwork yet");
     doc.style.removeProperty("--accent");
     doc.style.removeProperty("--visualizer");
     doc.style.removeProperty("--accent-glow");
@@ -215,7 +213,6 @@ export async function applyDynamicAmbientTheme(coverSrc: string | null) {
   // --viz-c1..c5: the cover's palette (empty for a grey cover → the visualizer keeps one colour).
   clearVizPalette(doc);
   palette.forEach((c, i) => doc.style.setProperty(`--viz-c${i + 1}`, rgbCss(c)));
-  perfNote(`dynamic theme: ${/^data:/i.test(coverSrc) ? "data" : "url"} art -> ${col ? `rgb(${col.r},${col.g},${col.b})` : "no colour"}`);
   if (col) {
     const rgbStr = `rgb(${col.r}, ${col.g}, ${col.b})`;
     doc.style.setProperty("--accent", rgbStr);
