@@ -77,7 +77,7 @@ body:not(.tauri-main):has(#melo-player) {
 body.tauri-main .player-card,
 body.custom-skin-active .player-card {
   position: relative;
-  width: 780px; height: 480px;
+  width: 720px; height: 340px;
   min-width: 500px; min-height: 230px;
   overflow: hidden;
   color: var(--mica-text);
@@ -404,6 +404,7 @@ input.vol-track { width: 90px; flex: 0 0 90px; }
   display: flex; align-items: center; gap: 1px;
   height: 15px; min-height: 0; min-width: 0;
   margin-left: 8px;
+  top: 0;
   -webkit-app-region: no-drag;
 }
 .fluent-rate[hidden],
@@ -521,7 +522,7 @@ html.melo-wave-on #seekBar,
 html.melo-wave-on [data-melo="seek"] { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; pointer-events: none !important; }
 </style>
 </head>
-<body data-window-width="780" data-window-height="480" data-min-width="500" data-min-height="230" data-max-width="1280" data-max-height="800" data-resizable="true">
+<body data-window-width="720" data-window-height="340" data-min-width="500" data-min-height="230" data-max-width="1280" data-max-height="800" data-resizable="true">
 
 <div id="melo-player">
   <div class="fluent-root">
