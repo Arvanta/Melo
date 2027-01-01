@@ -1182,9 +1182,9 @@ if (isTauri && !urlPanel) {
         try {
           const monitors = await availableMonitors();
           const primary = await currentMonitor();
-          const sf = (primary?.scaleFactor ?? 1) || 1;
-          const lx = g.x / sf;
-          const ly = g.y / sf;
+          // g.x / g.y are already logical pixels (saveGeo stores toLogical(sf)): no division by sf.
+          const lx = g.x;
+          const ly = g.y;
           const fits = monitors.some(m => {
             const pos = m.position;
             const msf = m.scaleFactor || 1;

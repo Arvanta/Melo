@@ -912,8 +912,8 @@ test("Library window min height is 550 and saved geometry respects it", () => {
   const src = readSrc("src/main.ts");
   assert.match(src, /library: \[590, 550\]/, "the Library panel mins must be 590x550");
   const geo = readSrc("src/window-geometry.ts");
-  assert.match(geo, /Math\.max\(mins\[0\], saved\.w \/ sf\)/, "saved width must clamp to the current minimum");
-  assert.match(geo, /Math\.max\(mins\[1\], saved\.h \/ sf\)/, "saved height must clamp to the current minimum");
+  assert.match(geo, /Math\.max\(mins\[0\], saved\.w\)/, "saved width must clamp to the current minimum");
+  assert.match(geo, /Math\.max\(mins\[1\], saved\.h\)/, "saved height must clamp to the current minimum");
 });
 
 test("a completed scan stays visible in Manage until dismissed", () => {

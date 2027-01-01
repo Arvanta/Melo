@@ -7,12 +7,16 @@ import path from "node:path";
 const root = path.resolve(import.meta.dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 
-test("version is 1.5.1 everywhere", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "1.5.1");
-  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "1.5.1");
-  assert.match(read("src-tauri/Cargo.toml"), /^version = "1\.5\.1"/m);
-  assert.match(read("src/version.ts"), /FALLBACK_VERSION = "1\.5\.1"/);
-  assert.match(read("README.md"), /version-1\.5\.1-/);
+test("version is >= 1.5.1 and identical everywhere", () => {
+  // (pinned to 1.5.1 when that release was cut; the exact current version is pinned in the newest vNNN test)
+  const v = JSON.parse(read("package.json")).version;
+  const [maj, min, pat] = v.split(".").map(Number);
+  assert.ok(maj > 1 || (maj === 1 && (min > 5 || (min === 5 && pat >= 1))), "version " + v);
+  const esc = v.replace(/\./g, "\\.");
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, v);
+  assert.match(read("src-tauri/Cargo.toml"), new RegExp('^version = "' + esc + '"', "m"));
+  assert.match(read("src/version.ts"), new RegExp('FALLBACK_VERSION = "' + esc + '"'));
+  assert.match(read("README.md"), new RegExp("version-" + esc + "-"));
 });
 
 test("Track list: album order inside a drill-in, alphabetical at the root and in search; queue matches rows", () => {

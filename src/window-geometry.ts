@@ -88,8 +88,8 @@ export interface ClampedGeometry {
  * Shared geometry restore for the main player window and every Tauri
  * panel window:
  *  - reads the saved entry from localStorage (`melo-geo-panel-<panel>`);
- *  - converts to logical pixels by dividing by the active monitor's
- *    scale factor (Tauri 2 DPI handling — matches setSize/setPosition);
+ *  - uses the saved LOGICAL pixels as they are (no further DPI conversion;
+ *    they are what setSize/setPosition consume);
  *  - clamps the rectangle to the work area of a connected monitor; if
  *    none contains it (unplugged / resolution changed), falls back to
  *    the primary monitor, centered, with the safe fallback size.
@@ -119,10 +119,13 @@ export async function resolveAndClampGeometry(
     // A saved size from an older build can violate the panel's CURRENT
     // minimums (e.g. Library min-height was raised) — clamp so the restored
     // window always satisfies them.
-    const w = Math.max(mins[0], saved.w / sf);
-    const h = Math.max(mins[1], saved.h / sf);
-    const x = saved.x != null ? saved.x / sf : undefined;
-    const y = saved.y != null ? saved.y / sf : undefined;
+    // The saved values are ALREADY logical (persistGeometry stores toLogical(sf)),
+    // so they must NOT be divided by the scale factor again: doing so shrank the
+    // panel and pulled it toward the top-left on every reopen at 125% / 150%.
+    const w = Math.max(mins[0], saved.w);
+    const h = Math.max(mins[1], saved.h);
+    const x = saved.x != null ? saved.x : undefined;
+    const y = saved.y != null ? saved.y : undefined;
 
     const fitsMonitor = (mx: number, my: number, mw: number, mh: number): boolean => {
       if (x == null || y == null) return false;
